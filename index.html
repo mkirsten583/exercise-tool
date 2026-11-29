@@ -100,6 +100,7 @@ figure.zones,figure.power{margin:0 0 12px}.zones figcaption,.power figcaption{di
 #programs h2{margin:0}#programs p{margin:4px 0 8px}.tpchips{margin-bottom:8px}.tpcat{border:1px solid var(--line);border-radius:99px;padding:0 8px;font-size:12px}
 .tpdays{display:flex;flex-wrap:wrap;gap:6px 14px}.tpdays label,.tpcheck{display:flex;align-items:center;gap:6px}.tpdays input,.tpcheck input,.tpses input{width:18px;height:18px;flex:none;padding:0}
 .tpweek{border-top:1px solid var(--line)}.tpweek summary small,.tpses small{color:var(--muted);font-weight:400}.tpses{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.tpses>div{flex:1;min-width:0;overflow-wrap:anywhere}.tpses p{margin:3px 0 0;white-space:pre-wrap;font-size:13.5px}.tpses.isdone b{color:var(--muted)}.tpwhen{display:block}.dhead small{display:block}.rpage .tpweek{margin-top:10px}.rpage .tpweek summary{font-weight:700}.rpage .tpses{break-inside:avoid}
+#helpList h3{margin:14px 0 4px;font-size:15px}#helpList dl{margin:0}#helpList dt{font-weight:700;border-top:1px solid var(--line);padding-top:7px}#helpList dt span{font-weight:400;color:var(--muted);margin-left:6px}#helpList dd{margin:2px 0 8px;font-size:13.5px}.helpkey{font-size:12.5px}
 #health h2{margin:0}.hhead{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px}#health p{margin:4px 0 8px}
 .hrow{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:9px 2px}.hrow:hover{background:var(--hover)}
 .trend{margin:0 0 14px}.trend svg{width:100%;height:auto;display:block}.trend text{fill:var(--muted);font-size:11px}.trend .grid{stroke:var(--line);stroke-width:1}
@@ -151,6 +152,7 @@ body.reporting{overflow:hidden}
     <button type="button" class="pill" id="dbPill"></button>
     <button type="button" class="pill" id="odPill"></button>
     <a class="btn" id="calLink" target="_blank" rel="noopener">Calendar</a>
+    <button type="button" class="btn" id="helpBtn">Help</button>
     <button type="button" class="btn" id="setBtn">Settings</button>
   </header>
   <div id="err" hidden></div>
@@ -178,6 +180,7 @@ body.reporting{overflow:hidden}
 <dialog id="healthDlg"></dialog>
 <dialog id="progDlg"></dialog>
 <dialog id="planDlg"></dialog>
+<dialog id="helpDlg"></dialog>
 <dialog id="photoDlg"></dialog>
 <dialog id="mapDlg"></dialog>
 <dialog id="choiceDlg"></dialog>
@@ -198,7 +201,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-11-29 · exercise tool v1.18 · training programs';
+const VERSION='2026-11-29 · exercise tool v1.19 · help page';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -878,7 +881,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('button,[data-close]'); if(!t) return;
   const d=t.dataset;
   if(t.hasAttribute('data-close')) return t.closest('dialog').close();
-  if(programClick(t)||reportClick(t)||periodClick(t)||healthClick(t)||garminClick(t)) return;
+  if(helpClick(t)||programClick(t)||reportClick(t)||periodClick(t)||healthClick(t)||garminClick(t)) return;
   if(d.add) return openEditor(null,{type:d.add});
   if(d.filter!==undefined){filterType=d.filter;shown=60;return render();}
   if(d.period){period=d.period;return render();}
@@ -937,7 +940,7 @@ const clearOver=()=>$$('.over').forEach(x=>x.classList.remove('over'));
 document.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();clearOver();const c=e.target.closest&&(e.target.closest('.card')||e.target.closest('dialog')||$('#main'));if(c)c.classList.add('over');});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)clearOver();});
 document.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();clearOver();
-  if($('#choiceDlg').open||$('#setDlg').open||$('#healthDlg').open||$('#progDlg').open||$('#planDlg').open) return;
+  if($('#choiceDlg').open||$('#setDlg').open||$('#healthDlg').open||$('#progDlg').open||$('#planDlg').open||$('#helpDlg').open) return;
   const c=e.target.closest&&e.target.closest('.card');handleFiles(e.dataTransfer.files,c?c.dataset.id:undefined);});
 document.addEventListener('paste',e=>{
   const f=[...(e.clipboardData?.files||[])].filter(isImage);
@@ -1595,7 +1598,7 @@ function powerHtml(detail,a){
     <div class="ptitle"><b>Power distribution</b></div>
     ${powerDistHtml(detail,a,f.ftp)}
     ${z.zones.map((x,i)=>`<div class="zrow"><i class="sw p${i+1}"></i><span class="zn"><b>${x.name}</b><small>${x.what} · ${x.range}</small></span><span class="zt">${hms(x.secs)||'0:00'}<small>${Math.round(x.share*100)}%</small></span></div>`).join('')}
-    <p class="muted">Time with no pedalling counts in Zone 1.${l&&a.duration<1200?' Normalised Power and the scores mean little for rides under 20 minutes.':''}</p>
+    <p class="muted">Time with no pedalling counts in Zone 1.${l&&a.duration<1200?' Normalised Power and the scores mean little for rides under 20 minutes.':''} ${helpLink('power')}</p>
     ${f.assumed?'<p class="warnnote">No FTP is recorded for the date of this ride. Add one under Settings, FTP history.</p>':''}
     ${z.exact?'':`<p class="muted">Zone times are approximate, from the smoothed graph.${a.np?'':' Normalised Power and training load need the FIT file.'}</p>`}
     ${!z.exact||!a.np?reread:''}</figure>`;
@@ -1959,6 +1962,95 @@ document.addEventListener('change',e=>{
   if(t.id==='tpStart'){const id=$('#planDlg').dataset.id, v=isDay(t.value)?t.value:'';updateProgram(id,d=>({...d,start:v})).then(ok=>{if(ok&&$('#planDlg').open&&$('#planDlg').dataset.id===id)openProgram(id);});}
 });
 document.addEventListener('input',e=>{if(tpDraft&&e.target.closest('#progDlg')&&!e.target.closest('#tpPasteIn'))readProgramForm();});
+/* ---------- help: what every abbreviation and measure means ---------- */
+/* [short form, what it stands for, explanation] */
+const HELP=[
+['power','Cycling power',[
+ ['Date','','The day of the ride.'],
+ ['Title','','The name you gave the exercise. It is blank if you gave none, and hidden in the report table on a narrow screen.'],
+ ['FTP','Functional Threshold Power','The highest power, in watts, you could hold for about an hour. It is often estimated as 95% of your best 20-minute average. In ride tables it is the FTP used for that ride’s date; set it under Settings.'],
+ ['Avg power','Average power','The mean power for the ride, in watts, as recorded by your device or entered by you.'],
+ ['NP','Normalised Power','An estimate of the steady power that would have been about as hard as your actual up-and-down ride. It gives surges more weight: power is averaged over rolling 30 seconds, raised to the fourth power, averaged, then the fourth root is taken. The file’s own figure is used if it has one.'],
+ ['IF','Intensity Factor','Normalised Power divided by FTP: how hard the ride was for you. 1.00 equals your FTP. Common guide: under 0.75 easy, 0.75 to 0.85 endurance, 0.85 to 0.95 tempo, 0.95 to 1.05 threshold, over 1.05 short hard efforts. A long ride well over 1.0 suggests your FTP is set too low.'],
+ ['TSS','Training Stress Score','Training load from duration and intensity: hours × IF × IF × 100. One hour at FTP scores 100. Rough guide for one ride: under 150 low, 150 to 300 moderate, 300 to 450 high, over 450 very high. Scores mean little for rides under 20 minutes.'],
+ ['W','Watts','The unit of power.'],
+ ['Power zones','Z1 to Z7, as % of FTP','Z1 Active recovery up to 55; Z2 Endurance to 75; Z3 Tempo to 90; Z4 Threshold to 105; Z5 VO2 max to 120; Z6 Anaerobic to 150; Z7 Neuromuscular over 150.']]],
+['heart','Heart rate',[
+ ['HR','Heart rate','Heart beats per minute.'],
+ ['bpm','Beats per minute','The unit of heart rate.'],
+ ['Avg / Max HR','Average and maximum heart rate','The mean and highest heart rate in a session. “Your max heart rate”, used for zones, is the most your heart can do, measured or estimated from age.'],
+ ['Z1 to Z5','Heart rate zones, as % of maximum','Z1 under 60; Z2 60 to 70; Z3 70 to 80; Z4 80 to 90; Z5 90 and over.'],
+ ['Resting HR','Resting heart rate','Heart rate at rest, from your watch.'],
+ ['HRV','Heart rate variability','The variation in time between beats, in milliseconds, measured overnight. Compare it with your own usual range rather than other people’s.']]],
+['units','Speed, distance and other units',[
+ ['km, m','Kilometres, metres','Distance and climbing.'],
+ ['km/h','Kilometres per hour','Speed.'],
+ ['/km, /500 m','Pace and split','Time taken per kilometre (walking and running) or per 500 metres (rowing).'],
+ ['rpm','Revolutions per minute','Cadence: how fast you pedal, step or stroke, as recorded by your device.'],
+ ['h, min, s, ms','Hours, minutes, seconds, milliseconds','Time.'],
+ ['cal, kcal','Calories','Food energy. “cal” in this tool means the same as kcal (kilocalories), as watches and food labels use it.'],
+ ['kg, g','Kilograms, grams','Weight. Fat burnt is an energy equivalent (calories ÷ 7,700), not measured fat loss.'],
+ ['cm²','Square centimetres','Area.'],
+ ['kg/m²','Kilograms per square metre','Mass adjusted for height.'],
+ ['g/cm²','Grams per square centimetre','Bone density.'],
+ ['kg/s','Kilograms per second','How quickly grip force builds.']]],
+['daily','Daily health (Garmin)',[
+ ['REM','Rapid eye movement','The sleep stage linked with most dreaming.'],
+ ['Sleep score','','Garmin’s rating of a night’s sleep, out of 100.'],
+ ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
+ ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
+ ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
+['tests','Health tests',[
+ ['DEXA','Dual-energy X-ray absorptiometry','A low-dose X-ray scan measuring fat, lean tissue and bone.'],
+ ['VO2 max','Maximal oxygen uptake','The most oxygen your body can use during hard exercise; a measure of aerobic fitness.'],
+ ['mL/kg/min','Millilitres per kilogram per minute','VO2 max adjusted for body weight.'],
+ ['mL/min','Millilitres per minute','Total VO2 max.'],
+ ['Threshold 1 and 2','','Heart rate and power at two points in a VO2 test where breathing steps up: roughly the top of easy effort, and the hardest effort you can sustain for long.'],
+ ['Fatmax','Maximal fat oxidation','The effort at which the test found you burning fat fastest.'],
+ ['RMR','Resting metabolic rate','Energy your body uses per day at rest.'],
+ ['Lean mass index','','Lean mass divided by height squared.'],
+ ['Appendicular lean mass index','','Lean mass of the arms and legs divided by height squared.'],
+ ['Android, gynoid','','Fat around the waist (android) and around the hips and thighs (gynoid), and the ratio between them.'],
+ ['Visceral fat area','','Fat around the abdominal organs, as an area.'],
+ ['Bone density, bone mineral content','','Mineral per area of bone, and total mineral in the skeleton. Lumbar spine means the lower back.'],
+ ['Muscle symmetry, longevity score','','Scores printed on the clinic’s report; ask the clinic how they are worked out.'],
+ ['Peak force, time to peak, rate of force','','Grip test: strongest squeeze, how long it took to reach it, and the fastest rate at which force rose (also called rate of force development, RFD).']]],
+['programs','Training programs',[
+ ['RPE','Rating of perceived exertion','How hard it feels, usually out of 10.'],
+ ['% FTP','Percentage of FTP','A power target: 90% of a 200 W FTP is 180 W.'],
+ ['3 × 10','Sets × repetitions (or intervals)','3 sets of 10 repetitions, or 3 efforts of 10 minutes if a time is given.']]],
+['tech','Files and connections',[
+ ['AI','Artificial intelligence','Here, Claude by Anthropic, used for reviews, report reading and programs.'],
+ ['API, API key','Application programming interface','The way this page talks to another service. An API key is the private code that lets it; never share it.'],
+ ['FIT (.fit)','Flexible and Interoperable Data Transfer','The activity file made by Garmin devices and Zwift.'],
+ ['GPS','Global Positioning System','Satellite location, used for the route map.'],
+ ['PDF','Portable Document Format','The file type of health reports and saved printouts.'],
+ ['ZIP (.zip)','','A compressed file, as in Garmin’s “Export Original”.'],
+ ['ICS (.ics)','iCalendar file','A calendar event file for a phone or Outlook.'],
+ ['URL, URI','Web address','URI is the form of the term Microsoft uses for a redirect address.'],
+ ['ID','Identifier','A code naming an app or account, such as the Azure client ID.'],
+ ['SQL','Structured Query Language','The language of the database setup script.'],
+ ['JWT','JSON Web Token','A signed sign-in pass. “Verify JWT” is a Supabase function setting.'],
+ ['JSON','JavaScript Object Notation','A text format for data, used in backups and in pasted program replies.'],
+ ['HTTP','Hypertext Transfer Protocol','The web’s request method. A number after it in an error is the reply code.']]]
+];
+const helpMatches=q=>{q=q.trim().toLowerCase();return HELP.map(([id,name,items])=>[id,name,q?items.filter(i=>i.join(' ').toLowerCase().includes(q)):items]).filter(g=>g[2].length);};
+const helpListHtml=q=>{const g=helpMatches(q);return g.length?g.map(([id,name,items])=>`<section data-helpsec="${id}"><h3>${name}</h3><dl>${items.map(([k,full,text])=>`<dt>${esc(k)}${full?` <span>${esc(full)}</span>`:''}</dt><dd>${esc(text)}</dd>`).join('')}</dl></section>`).join(''):'<p class="muted">Nothing matches. Try a shorter word.</p>';};
+function openHelp(section){
+  const d=$('#helpDlg');
+  d.innerHTML=`<div class="dhead">Help: what the terms mean</div><div class="dbody"><label class="f"><span>Find a term</span><input id="helpFind" type="search" autocomplete="off" placeholder="e.g. TSS"></label><div id="helpList">${helpListHtml('')}</div></div><div class="dfoot"><span class="sp"></span><button type="button" class="btn primary" data-close>Close</button></div>`;
+  if(!d.open) d.showModal();
+  const s=section&&$(`[data-helpsec="${section}"]`,d); d.scrollTop=0; if(s&&s.previousElementSibling) s.scrollIntoView({block:'start'});
+}
+/* short key under power tables, so a printed or downloaded report explains itself */
+const powerKeyHtml=()=>`<p class="muted helpkey"><b>FTP</b> Functional Threshold Power, about the most you can hold for an hour. <b>Avg power</b> mean power. <b>NP</b> Normalised Power, the steady-effort equivalent of an uneven ride. <b>IF</b> Intensity Factor, NP ÷ FTP. <b>TSS</b> Training Stress Score, hours × IF² × 100 (one hour at FTP = 100). <b>W</b> watts.</p>`;
+const helpLink=section=>`<button type="button" class="linkbtn noprint" data-help="${section}">What do these mean?</button>`;
+function helpClick(t){
+  if(t.id==='helpBtn'){openHelp();return true;}
+  if(t.dataset.help!==undefined){openHelp(t.dataset.help);return true;}
+  return false;
+}
+document.addEventListener('input',e=>{if(e.target.id==='helpFind') $('#helpList').innerHTML=helpListHtml(e.target.value);});
 /* ---------- health records: DEXA, grip strength and VO2 max reports, and their trends ---------- */
 const PDFJS='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
 const HEALTH_SQL="-- Health records (DEXA, grip strength, VO2 max): run once in Supabase > SQL Editor (safe to run again)\ncreate table if not exists public.health_records (\n  id          text primary key,\n  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,\n  local_date  date not null,\n  kind        text not null,\n  data        jsonb not null,\n  rev         integer not null default 1,\n  updated_at  timestamptz not null default now()\n);\ncreate index if not exists health_records_user_date on public.health_records (user_id, local_date desc);\n\nalter table public.health_records enable row level security;\ndrop policy if exists \"own health records\" on public.health_records;\ncreate policy \"own health records\" on public.health_records\n  for all to authenticated\n  using (user_id = (select auth.uid()))\n  with check (user_id = (select auth.uid()));\n\nrevoke all on public.health_records from anon;\ngrant select, insert, update, delete on public.health_records to authenticated;\n";
@@ -2689,7 +2781,7 @@ function prPower(list,before,r,span){
   const chart=prChart(prRides(list),r,span,a=>rideFigures(a).l?.tss||0,span==='month'?'Training load per day (TSS)':'Training load per week (TSS)',v=>'TSS '+Math.round(v));
   return `<section id="prPower"><h2>Cycling power</h2>${prTable(['Measure',r.partial?'So far':'This period',r.partial?'Same days before':'Previous','Change'],body)}${notes}</section>`
     +chart+'<section id="prPz" hidden></section>'
-    +`<section id="prRideList"><h2>Rides: power</h2>${prTable(['Date','Title','FTP','Avg power','NP','IF','TSS'],perRide)}</section>`;
+    +`<section id="prRideList"><h2>Rides: power</h2>${prTable(['Date','Title','FTP','Avg power','NP','IF','TSS'],perRide)}${powerKeyHtml()}${helpLink('power')}</section>`;
 }
 /* daily health averages, counting only the days that have each figure */
 const PR_DAILY=[['sleepH','Sleep per night',v=>durText(v*3600)],['sleepScore','Sleep score',v=>String(Math.round(v))],['rhr','Resting heart rate',v=>Math.round(v)+' bpm'],['hrv','HRV',v=>Math.round(v)+' ms'],['stress','Stress',v=>String(Math.round(v))],['bbHigh','Body Battery high',v=>String(Math.round(v))],['steps','Steps per day',num],['weight','Weight',v=>(Math.round(v*10)/10)+' kg']];
