@@ -142,7 +142,7 @@ body.reporting{overflow:hidden}
   .prz{grid-template-columns:14em 1fr 9em}.prz .prbar{grid-column:auto;order:0}
   .charts{grid-template-columns:1fr 1fr}tr,figure{break-inside:avoid}h2,h3{break-after:avoid}
 }
-.aisetup summary{cursor:pointer;font-weight:600;padding:6px 0}.aisetup li{margin-bottom:6px;overflow-wrap:anywhere}.aiok b{color:#1f7a45}
+.aisetup summary{cursor:pointer;font-weight:600;padding:6px 0}.aisetup li{margin-bottom:6px;overflow-wrap:anywhere}.aiok b{color:#1f7a45}.sbffail{margin:0 0 8px;padding-left:20px;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.aiok b{color:#6fd39a}}
 </style>
 </head>
@@ -203,7 +203,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.21 · AI key held in Supabase';
+const VERSION='2026-12-01 · exercise tool v1.22 · files held in Supabase';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -363,7 +363,11 @@ async function odGetText(path){
 }
 async function fileBlob(f){
   const local=await idbGet(f.id).catch(()=>null); if(local) return local.blob;
+  if(f.sb){try{return await sbGet(f);}catch(e){if(!(f.uploaded&&msalAccount)) throw e;}}   // OneDrive is the fallback
   if(!f.uploaded) throw new Error('This file is still waiting to upload from the device it was added on.');
+  return odBlob(f);
+}
+async function odBlob(f){
   if(!msalAccount) throw new Error('Sign in to OneDrive to open this file.');
   const r=await graph(itemUrl(f.path)); if(!r.ok) throw new Error('The file was not found in OneDrive (HTTP '+r.status+')');
   const url=(await r.json())['@microsoft.graph.downloadUrl']; const d=await fetch(url);
@@ -373,24 +377,27 @@ const calendarFeed=()=>[...rows].reverse().map(r=>{const a=r.data;return{id:r.id
 /* upload anything waiting, then refresh the calendar feed and the backup copy. Runs one at a time. */
 let odChain=Promise.resolve();
 function syncOneDrive(){odChain=odChain.then(doSync).catch(e=>{console.error(e);if(!e.reauth){odState='error';odError=e.message;}renderPills();});return odChain;}
-async function doSync(){
-  if(!msalAccount||!loaded||!user) return;     // never write the feed from a list that has not been read from the database
-  odState='syncing';renderPills();
+/* files not yet in OneDrive are copied there, from this device or from Supabase */
+async function odPass(){
   let changed=false;
-  for(const r of [...rows]){
-    const waiting=(r.data.files||[]).filter(f=>!f.uploaded); if(!waiting.length) continue;
+  for(const h of fileHolders()){
     const done=[];
-    for(const f of waiting){const q=await idbGet(f.id).catch(()=>null); if(!q) continue; await odUpload(f.path,q.blob); done.push(f.id);}
-    if(!done.length) continue;
-    const cur=rowById(r.id); if(!cur) continue;
-    const a={...cur.data,files:cur.data.files.map(f=>done.includes(f.id)?{...f,uploaded:true}:f)};
-    try{
-      await updateRow(cur.id,cur.rev,a);
-      if(ed&&ed.id===cur.id&&ed.rev===cur.rev){ed.rev++;for(const f of ed.a.files||[]) if(done.includes(f.id)) f.uploaded=true;}   // an open editor stays current
-      for(const id of done) await idbDel(id);changed=true;
+    for(const f of h.files.filter(f=>!f.uploaded)){
+      let blob=(await idbGet(f.id).catch(()=>null))?.blob;
+      if(!blob&&f.sb) blob=await sbGet(f).catch(()=>null);
+      if(!blob) continue; await odUpload(f.path,blob); done.push(f.id);
     }
-    catch(e){if(e.conflict){await loadRows();}else throw e;}   // blobs are kept, so the next sync tries again
+    if(done.length&&await markFiles(h,done,{uploaded:true})) changed=true;
   }
+  return changed;
+}
+const redrawFiles=()=>{lsSet(LS.cache,{user:user.id,rows});render();drawFilesBox();};
+async function doSync(){
+  if(!loaded||!user) return;     // never write the feed from a list that has not been read from the database
+  if(await storePass().catch(storeFailed)) redrawFiles();     // Supabase first: it does not need the Microsoft sign-in
+  if(!msalAccount){renderPills();return;}
+  odState='syncing';renderPills();
+  const changed=await odPass();
   const feed=calendarFeed(), path=ONEDRIVE_FOLDER+'/exercise-calendar.json';
   const old=await odGetText(path); let same=false;
   try{same=old!==null&&JSON.stringify(JSON.parse(old).activities)===JSON.stringify(feed);}catch(e){}
@@ -399,8 +406,7 @@ async function doSync(){
     await odUpload(path,new Blob([JSON.stringify({app:'exercise-tool',version:1,updated:stamp,activities:feed},null,1)],{type:'application/json'}));
     await odUpload(ONEDRIVE_FOLDER+'/exercise-backup.json',new Blob([JSON.stringify({app:'exercise-tool',version:1,updated:stamp,rows:rows.map(r=>({id:r.id,data:r.data}))})],{type:'application/json'}));
   }
-  if(changed){lsSet(LS.cache,{user:user.id,rows});render();}
-  await syncHealthFiles();
+  if(changed) redrawFiles();
   odState='ok';odError='';
   renderPills();
 }
@@ -694,12 +700,13 @@ async function saveEditor(ask){
 async function deleteFiles(files){
   for(const f of files){
     await idbDel(f.id).catch(()=>{});
+    if(user&&(f.sb||sbf.state==='ok')) try{const {error}=await sbStore().remove([sbfPath(f)]);if(error) console.error(error);}catch(e){console.error(e);}
     if(f.uploaded&&msalAccount) try{await graph(itemUrl(f.path),{method:'DELETE'});}catch(e){console.error(e);}
   }
 }
 async function deleteActivity(){
   const id=ed.id, r=rowById(id);
-  if(await ask('Delete this exercise?','It is removed from the database and the calendar. Its files go to the OneDrive recycle bin (if you are signed in to OneDrive).',['Delete','Cancel'])!==0) return;
+  if(await ask('Delete this exercise?','It is removed from the database and the calendar, and its files are removed from Supabase. The OneDrive copies go to the recycle bin (if you are signed in to OneDrive).',['Delete','Cancel'])!==0) return;
   const {data,error}=await sb.from('activities').delete().eq('id',id).eq('rev',ed.rev).select('id');
   if(error){toast(sbFail(error));return;}
   $('#editDlg').close(); ed=null;
@@ -749,7 +756,7 @@ async function openView(id){
     ${files.some(f=>f.kind==='photo')?`<div class="photos">${files.filter(f=>f.kind==='photo').map(f=>`<button type="button" data-photo="${f.id}">${f.thumb?`<img src="${f.thumb}" alt="${esc(f.name)}">`:icon('image')+esc(f.name)}</button>`).join('')}</div>`:''}
     <section id="ai" class="ai"></section>
     <div id="detail"></div>
-    ${files.filter(f=>f.kind==='fit').map(f=>`<button type="button" class="btn" data-download="${f.id}">${icon('clip')} ${esc(f.name)}${f.uploaded?'':' (waiting to upload)'}</button>`).join('')}
+    ${files.filter(f=>f.kind==='fit').map(f=>`<button type="button" class="btn" data-download="${f.id}">${icon('clip')} ${esc(f.name)}${f.uploaded||f.sb?'':' (waiting to upload)'}</button>`).join('')}
     <div class="btnrow"><button type="button" class="btn primary" id="calBtn">Send to Home Calendar</button><button type="button" class="btn" id="icsBtn">Download calendar file (.ics)</button></div>
     <p id="calMsg" role="status"></p>
     <p class="muted">Drop a .fit file or picture here to add it.</p>
@@ -785,6 +792,7 @@ function openSettings(){
     <div class="lab">OneDrive</div><p>${msalAccount?`Signed in as <b>${esc(msalAccount.username)}</b>.`:'Not signed in.'} Folder: <b>${esc(ONEDRIVE_FOLDER)}</b>${odError?`<br><span class="bad">${esc(odError)}</span>`:''}</p>
     ${GRAPH_CLIENT_ID?'':`<label class="f wide"><span>Azure application (client) ID</span><input id="cid" value="${esc(clientId())}" autocomplete="off" spellcheck="false"></label><p class="muted">Redirect URI to register in Azure: <b>${esc(location.origin+location.pathname)}</b></p><button type="button" class="btn" id="saveCid">Save ID</button>`}
     <div class="btnrow"><button type="button" class="btn" id="msIn">${msalAccount?'Sync now':'Sign in with Microsoft'}</button>${msalAccount?'<button type="button" class="btn" id="msOut">Sign out of OneDrive</button>':''}</div>
+    <div class="lab">Files (Supabase storage)</div><div id="filesBox">${user?filesSetHtml():'<p class="muted">Sign in first.</p>'}</div>
     <div class="lab">Profile and heart rate zones</div>${user?profileHtml():'<p class="muted">Sign in first.</p>'}
     <div class="lab" id="aiSection">Claude API (AI feedback and report reading)</div>
     <div id="aiBox">${aiSetHtml()}</div>
@@ -793,6 +801,7 @@ function openSettings(){
   </div><div class="dfoot"><span class="sp"></span><button type="button" class="btn primary" data-close>Close</button></div>`;
   showCalc();
   if(!d.open) d.showModal();
+  if(user&&sbf.state!=='ok'&&!sbf.busy) checkStorage();
 }
 function aiSetHtml(){
   const on=aiRelayOn(), saved=!!aiKey();
@@ -917,7 +926,7 @@ async function initDb(){
   if(!window.supabase){showGate('signin','The database library did not load. Check the connection and reload the page.');return;}
   try{sb=window.supabase.createClient(c.url,c.key,{auth:{storageKey:LS.auth,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});}
   catch(e){lsSet(LS.sb,null);showGate('connect',e.message);return;}
-  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';aiRelay={state:'',why:'',model:''};lsSet(LS.aiRelay,null);lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';aiRelay={state:'',why:'',model:''};sbf={state:'',error:'',busy:'',result:null};lsSet(LS.aiRelay,null);lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
   const {data}=await sb.auth.getSession();
   if(data.session) await enterApp(data.session.user); else showGate('signin');
 }
@@ -970,6 +979,7 @@ document.addEventListener('click',async e=>{
   if(d.delfile){readEditor();removeFile(d.delfile);return drawEditor();}
   if(d.photo) return openFile(d.photo);
   if(d.download) return openFile(d.download,true);
+  if(filesClick(t.id)) return;
   switch(t.id){
     case 'more':shown+=100;render();break;
     case 'pick':$('#fileIn').dataset.target='';$('#fileIn').click();break;
@@ -2602,6 +2612,7 @@ async function saveHealthForm(){
     const cur=o.id&&healthById(o.id), id=cur?cur.id:uid();
     const data={...o.data,values,notes:$('#h_notes').value.trim(),source:o.data.source||'manual'};
     let old=null;
+    if(!o.file&&cur?.data.file&&data.file?.id===cur.data.file.id) data.file=cur.data.file;   // keeps where the file now is
     if(o.file){
       old=data.file;
       const meta={id:uid(),kind:'report',name:o.file.name,size:o.file.size,uploaded:false};
@@ -2635,7 +2646,7 @@ function openHealthView(id){
     ${r.kind==='dexa'?scanGallery(r.data.images)+(!r.data.images?.length&&f?'<button type="button" class="btn" id="getScans">Get scan pictures from the report</button>':'')+dexaTables(v):''}
     ${r.data.zones?zoneTable(r.data.zones):''}
     ${r.data.notes?`<p class="notes">${esc(r.data.notes)}</p>`:''}
-    ${f?`<button type="button" class="btn" id="healthFile">${icon('clip')} ${esc(f.name)}${f.uploaded?'':' (waiting to upload)'}</button>`:''}
+    ${f?`<button type="button" class="btn" id="healthFile">${icon('clip')} ${esc(f.name)}${f.uploaded||f.sb?'':' (waiting to upload)'}</button>`:''}
   </div><div class="dfoot"><button type="button" class="btn danger" id="delHealth">Delete</button><span class="sp"></span><button type="button" class="btn" data-close>Close</button><button type="button" class="btn primary" id="editHealth">Edit</button></div>`;
   if(!d.open) d.showModal(); d.scrollTop=0;
 }
@@ -2646,27 +2657,13 @@ async function downloadReport(){
 }
 async function deleteHealth(){
   const r=healthById($('#healthViewDlg').dataset.id); if(!r) return;
-  if(await ask('Delete this record?','Its figures are removed, and its report goes to the OneDrive recycle bin (if you are signed in to OneDrive).',['Delete','Cancel'])!==0) return;
+  if(await ask('Delete this record?','Its figures are removed, and its report is removed from Supabase. The OneDrive copy goes to the recycle bin (if you are signed in to OneDrive).',['Delete','Cancel'])!==0) return;
   const {data,error}=await sb.from('health_records').delete().eq('id',r.id).eq('rev',r.rev).select('id');
   if(error){toast(sbFail(error));return;}
   $('#healthViewDlg').close();
   if(!data.length){toast('It was changed on another device. The latest version has been loaded.');return loadHealth();}
   health=health.filter(x=>x.id!==r.id); renderHealth(); if($('#trendDlg').open) openTrends(); if(r.data.file) deleteFiles([r.data.file]); toast('Deleted.');
 }
-/* report PDFs waiting for OneDrive */
-async function syncHealthFiles(){
-  for(const r of [...health]){
-    const f=r.data.file; if(!f||f.uploaded) continue;
-    const q=await idbGet(f.id).catch(()=>null); if(!q) continue;
-    await odUpload(f.path,q.blob);
-    const cur=healthById(r.id); if(!cur||cur.data.file?.id!==f.id) continue;
-    const data={...cur.data,file:{...f,uploaded:true}};
-    const {data:got,error}=await sb.from('health_records').update({data,rev:cur.rev+1,updated_at:new Date().toISOString()}).eq('id',cur.id).eq('rev',cur.rev).select('id,local_date,kind,data,rev');
-    if(error) throw new Error(sbFail(error));
-    if(got.length){health[health.findIndex(x=>x.id===cur.id)]=got[0];await idbDel(f.id);renderHealth();}else await loadHealth();
-  }
-}
-
 /* ----- trends ----- */
 function trendChart([title,unit,series],recs){
   const lines=series.map(([key,name],i)=>({name,i,pts:recs.filter(r=>r.data.values[key]!=null).map(r=>({t:dateOf(r.local_date).getTime(),d:r.local_date,v:r.data.values[key]}))})).filter(s=>s.pts.length);
@@ -2714,6 +2711,139 @@ function healthClick(t){
 document.addEventListener('change',e=>{if(e.target.id==='pdfIn'){const f=[...e.target.files];e.target.value='';importReports(f);}});
 $('#healthDlg').addEventListener('cancel',e=>{e.preventDefault();$('#healthDlg').close();hd=null;nextHealth();});
 
+/* ---------- files in private Supabase storage (storage.sql); OneDrive keeps a second copy ----------
+   A file's record: sb = it is in Supabase, uploaded = it is in OneDrive.
+   state: '' not checked, 'ok', 'missing' (storage.sql not run), 'error' (could not check) */
+const FILE_BUCKET='exercise-files', STORAGE_SQL="-- Exercise Tool file storage: run once in Supabase > SQL Editor (safe to run again)\n-- A private place for FIT files, pictures and report PDFs. Each signed-in user can only reach files in their own folder.\ninsert into storage.buckets (id, name, public, file_size_limit)\nvalues ('exercise-files', 'exercise-files', false, 52428800)\non conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;\n\ndrop policy if exists \"own exercise files: read\" on storage.objects;\ncreate policy \"own exercise files: read\" on storage.objects for select to authenticated\n  using (bucket_id = 'exercise-files' and (storage.foldername(name))[1] = (select auth.uid())::text);\n\ndrop policy if exists \"own exercise files: add\" on storage.objects;\ncreate policy \"own exercise files: add\" on storage.objects for insert to authenticated\n  with check (bucket_id = 'exercise-files' and (storage.foldername(name))[1] = (select auth.uid())::text);\n\ndrop policy if exists \"own exercise files: replace\" on storage.objects;\ncreate policy \"own exercise files: replace\" on storage.objects for update to authenticated\n  using (bucket_id = 'exercise-files' and (storage.foldername(name))[1] = (select auth.uid())::text)\n  with check (bucket_id = 'exercise-files' and (storage.foldername(name))[1] = (select auth.uid())::text);\n\ndrop policy if exists \"own exercise files: delete\" on storage.objects;\ncreate policy \"own exercise files: delete\" on storage.objects for delete to authenticated\n  using (bucket_id = 'exercise-files' and (storage.foldername(name))[1] = (select auth.uid())::text);\n";
+let sbf={state:'',error:'',busy:'',result:null};
+const sbStore=()=>sb.storage.from(FILE_BUCKET);
+const sbfPath=f=>user.id+'/'+f.id;
+const sbfWhy=e=>/fetch|network/i.test(e.message||'')?'Could not reach Supabase. Check the connection.':(e.message||'Supabase storage failed.');
+async function checkStorage(){
+  if(!sb||!user) return sbf.state;
+  let error;
+  try{({error}=await sbStore().upload(user.id+'/check.txt',new Blob(['ok'],{type:'text/plain'}),{upsert:true,contentType:'text/plain'}));}
+  catch(e){error=e;}
+  if(!error) sbf={...sbf,state:'ok',error:''};
+  else if(/bucket not found|row-level security/i.test(error.message||'')) sbf={...sbf,state:'missing',error:''};
+  else sbf={...sbf,state:'error',error:sbfWhy(error)};
+  drawFilesBox(); return sbf.state;
+}
+async function sbPut(f,blob){
+  const {error}=await sbStore().upload(sbfPath(f),blob,{upsert:true,contentType:blob.type||'application/octet-stream'});
+  if(error) throw new Error(sbfWhy(error));
+}
+async function sbGet(f){
+  const {data,error}=await sbStore().download(sbfPath(f));
+  if(error||!data) throw new Error('The file could not be read from Supabase.');
+  return data;
+}
+/* every record that has files */
+const fileHolders=()=>[...rows.map(r=>({row:true,id:r.id,files:r.data.files||[]})),...health.filter(r=>r.data.file).map(r=>({row:false,id:r.id,files:[r.data.file]}))].filter(h=>h.files.length);
+/* notes on the record where its files now are, without overwriting another device's change */
+async function markFiles(h,ids,patch){
+  const change=f=>ids.includes(f.id)?{...f,...patch}:f;
+  let files;
+  if(h.row){
+    const cur=rowById(h.id); if(!cur) return false;
+    try{await updateRow(cur.id,cur.rev,{...cur.data,files:(cur.data.files||[]).map(change)});}
+    catch(e){if(e.conflict){await loadRows();return false;}throw e;}   // copies on this device are kept, so the next sync tries again
+    if(ed&&ed.id===cur.id&&ed.rev===cur.rev){ed.rev++;for(const f of ed.a.files||[]) if(ids.includes(f.id)) Object.assign(f,patch);}   // an open editor stays current
+    files=rowById(h.id).data.files;
+  }else{
+    const cur=healthById(h.id); if(!cur||!ids.includes(cur.data.file?.id)) return false;
+    const data={...cur.data,file:change(cur.data.file)};
+    const {data:got,error}=await sb.from('health_records').update({data,rev:cur.rev+1,updated_at:new Date().toISOString()}).eq('id',cur.id).eq('rev',cur.rev).select('id,local_date,kind,data,rev');
+    if(error) throw new Error(sbFail(error));
+    if(!got.length){await loadHealth();return false;}
+    health[health.findIndex(x=>x.id===cur.id)]=got[0];renderHealth();files=[data.file];
+  }
+  // the copy on this device is dropped once the file is everywhere it should be
+  for(const f of files) if(ids.includes(f.id)&&f.uploaded&&(f.sb||sbf.state!=='ok')) await idbDel(f.id);
+  return true;
+}
+/* new files waiting on this device go to Supabase */
+async function storePass(){
+  if(!fileHolders().some(h=>h.files.some(f=>!f.sb))) return false;
+  if(sbf.state===''||sbf.state==='error') await checkStorage();
+  if(sbf.state!=='ok') return false;
+  let changed=false;
+  for(const h of fileHolders()){
+    const done=[];
+    for(const f of h.files.filter(f=>!f.sb)){const q=await idbGet(f.id).catch(()=>null); if(!q) continue; await sbPut(f,q.blob); done.push(f.id);}
+    if(done.length&&await markFiles(h,done,{sb:true})) changed=true;
+  }
+  sbf.error=''; return changed;
+}
+function storeFailed(e){
+  console.error(e);
+  if(sbf.error!==e.message) toast('A file could not be saved to Supabase: '+e.message);
+  sbf.error=e.message; drawFilesBox(); return false;
+}
+async function sbfList(){
+  const names=new Set();
+  for(let offset=0;;offset+=100){
+    const {data,error}=await sbStore().list(user.id,{limit:100,offset,sortBy:{column:'name',order:'asc'}});
+    if(error) throw new Error(sbfWhy(error));
+    for(const o of data) names.add(o.name);
+    if(data.length<100) return names;
+  }
+}
+/* the button: every file not yet in Supabase is copied there, from this device or from OneDrive. Nothing in OneDrive changes. */
+async function copyFiles(){
+  if(await checkStorage()!=='ok') return;
+  if(!loaded||healthState!=='ok'){sbf.result={text:'The records are not all loaded yet. Press Reload and try again.',failed:[]};return;}
+  const have=await sbfList(), holders=fileHolders(), total=holders.reduce((n,h)=>n+h.files.length,0);
+  let n=0, copied=0, there=0, needsOd=false; const failed=[];
+  for(const h of holders){
+    const done=[], gone=[];
+    for(const f of h.files){
+      sbf.busy=`Checking file ${++n} of ${total}…`; drawFilesBox();
+      if(have.has(f.id)){there++; if(!f.sb) done.push(f.id); continue;}
+      try{
+        let blob=(await idbGet(f.id).catch(()=>null))?.blob;
+        if(!blob){if(!f.uploaded) throw new Error('still waiting to upload from the device it was added on');blob=await odBlob(f);}
+        await sbPut(f,blob); done.push(f.id); copied++;
+      }catch(e){if(e.reauth||!msalAccount) needsOd=true; failed.push(`${f.name}: ${e.message}`); if(f.sb) gone.push(f.id);}
+    }
+    if(done.length) await markFiles(h,done,{sb:true});
+    if(gone.length) await markFiles(h,gone,{sb:false});
+  }
+  sbf.result={text:`${copied} file${copied===1?'':'s'} copied. ${there} already there.${failed.length?` ${failed.length} not copied.`:' All files are in Supabase.'}${needsOd?' Sign in to OneDrive, then press the button again.':''}`,failed};
+}
+function startCopy(){
+  if(sbf.busy) return;
+  sbf.busy='Starting…'; sbf.result=null; drawFilesBox();
+  odChain=odChain.then(copyFiles).catch(e=>{console.error(e);sbf.result={text:'Copying stopped: '+e.message,failed:[]};}).then(()=>{sbf.busy='';if(user){redrawFiles();syncOneDrive();}});
+  return odChain;
+}
+function filesSetHtml(){
+  const all=fileHolders().flatMap(h=>h.files), n=all.filter(f=>f.sb).length, ok=sbf.state==='ok';
+  const status=ok?`<p class="${n===all.length?'aiok':'muted'}"><b>${n===all.length?'✓ ':''}${n} of ${all.length} file${all.length===1?'':'s'} ${n===1&&all.length===1?'is':'are'} in Supabase.</b> New files are saved to Supabase, with a second copy in OneDrive.</p>`
+    :sbf.state==='missing'?'<p class="muted">File storage is not set up yet. Files are saved to OneDrive only.</p>'
+    :sbf.state==='error'?`<p class="bad">${esc(sbf.error)}</p>`:'<p class="muted">Checking Supabase…</p>';
+  const res=sbf.result;
+  return `${status}${ok&&sbf.error?`<p class="bad">${esc(sbf.error)}</p>`:''}
+    <div class="btnrow">${ok?`<button type="button" class="btn${n<all.length?' primary':''}" id="sbfCopy"${sbf.busy?' disabled':''}>${n<all.length?'Copy existing files to Supabase':'Check the files'}</button>`:'<button type="button" class="btn" id="sbfCheck">Check again</button>'}</div>
+    <p class="muted" id="sbfMsg" role="status">${esc(sbf.busy||res?.text||'')}</p>
+    ${res?.failed.length?`<ul class="sbffail">${res.failed.slice(0,20).map(x=>`<li>${esc(x)}</li>`).join('')}${res.failed.length>20?`<li>and ${res.failed.length-20} more</li>`:''}</ul>`:''}
+    ${ok?'':`<details class="aisetup"${sbf.state==='missing'?' open':''}><summary>How to set up file storage</summary><ol>
+      <li><button type="button" class="linkbtn" id="sbfSql">Copy storage setup script</button></li>
+      <li>In Supabase, open <b>SQL Editor</b>, start a new query, paste the script and press <b>Run</b>. A warning about a destructive operation refers to the "drop policy if exists" lines.</li>
+      <li>Come back here, press <b>Check again</b>, then <b>Copy existing files to Supabase</b>.</li></ol><textarea id="sbfText" rows="6" readonly hidden></textarea></details>`}`;
+}
+function drawFilesBox(){
+  const box=$('#filesBox'); if(!box) return;
+  const open=box.querySelector('details')?.open;
+  box.innerHTML=filesSetHtml();
+  if(open&&box.querySelector('details')) box.querySelector('details').open=true;
+}
+function filesClick(id){
+  if(id==='sbfCopy'){startCopy();return true;}
+  if(id==='sbfCheck'){checkStorage().then(s=>{if(s==='ok') syncOneDrive();});return true;}
+  if(id==='sbfSql'){navigator.clipboard.writeText(STORAGE_SQL).then(()=>toast('Copied. Paste it into the Supabase SQL Editor.'),()=>{const t=$('#sbfText');t.hidden=false;t.value=STORAGE_SQL;t.select();toast('Select all the text in the box and copy it.');});return true;}
+  return false;
+}
 /* ---------- health trend report: results by date, charts and scan pictures, for screen, printing or saving ---------- */
 const REPORT_FIGURES={dexa:['bodyFat','fatMass','leanMass','totalMass','visceral','lmi','almi','androidFat','gynoidFat','agRatio','bmd','bmc','bmdSpine','rmr','symmetry','longevity']};
 const tidy=v=>Math.round(v*1000)/1000;
