@@ -142,6 +142,8 @@ body.reporting{overflow:hidden}
   .prz{grid-template-columns:14em 1fr 9em}.prz .prbar{grid-column:auto;order:0}
   .charts{grid-template-columns:1fr 1fr}tr,figure{break-inside:avoid}h2,h3{break-after:avoid}
 }
+.aisetup summary{cursor:pointer;font-weight:600;padding:6px 0}.aisetup li{margin-bottom:6px;overflow-wrap:anywhere}.aiok b{color:#1f7a45}
+@media (prefers-color-scheme:dark){.aiok b{color:#6fd39a}}
 </style>
 </head>
 <body>
@@ -201,9 +203,9 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.20 · full backup restore';
+const VERSION='2026-12-01 · exercise tool v1.21 · AI key held in Supabase';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
-const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiModel:'exercise-ai-model-v1'};
+const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
 const lsSet=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
@@ -785,18 +787,42 @@ function openSettings(){
     <div class="btnrow"><button type="button" class="btn" id="msIn">${msalAccount?'Sync now':'Sign in with Microsoft'}</button>${msalAccount?'<button type="button" class="btn" id="msOut">Sign out of OneDrive</button>':''}</div>
     <div class="lab">Profile and heart rate zones</div>${user?profileHtml():'<p class="muted">Sign in first.</p>'}
     <div class="lab" id="aiSection">Claude API (AI feedback and report reading)</div>
-    <p class="muted">${aiKey()?'A key is saved in this browser.':'Create a key at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>. API use is charged separately from a Claude subscription.'}</p>
-    <label class="f"><span>Claude API key${aiKey()?' (leave blank to keep the saved one)':''}</span><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
-    <label class="f"><span>Model</span><input id="setModel" value="${esc(aiModel())}" autocomplete="off" spellcheck="false"></label>
-    <label class="f"><span>Read health reports with</span><select id="setReports">${[['ask','Ask me on the first import'],['ai','Claude AI (sends the PDF to Anthropic)'],['builtin','Built-in reader only (stays in this browser)']].map(([v,l])=>`<option value="${v}"${v===reportMode()?' selected':''}>${l}</option>`).join('')}</select></label>
-    <div class="btnrow"><button type="button" class="btn primary" id="saveAiSet">Save</button><button type="button" class="btn" id="testAi">Test connection</button>${aiKey()?'<button type="button" class="btn" id="forgetKey">Remove key</button>':''}</div>
-    <p id="aiTestMsg" class="muted" role="status"></p>
-    <p class="muted">The key stays in this browser (other pages on the same GitHub site share that storage), so enter it on each device. Use a separate key with a spend limit. Reading a report with Claude sends the whole PDF, including your name and date of birth.</p>
+    <div id="aiBox">${aiSetHtml()}</div>
     <div class="lab">Backup</div><div class="btnrow"><button type="button" class="btn" id="export">Export all data</button><button type="button" class="btn" id="import">Import a backup</button></div>
     <p class="muted">Version ${VERSION}${c?' · '+esc(c.url):''}</p>
   </div><div class="dfoot"><span class="sp"></span><button type="button" class="btn primary" data-close>Close</button></div>`;
   showCalc();
   if(!d.open) d.showModal();
+}
+function aiSetHtml(){
+  const on=aiRelayOn(), saved=!!aiKey();
+  const status=aiRelay.state==='ok'?'<p class="aiok"><b>✓ The API key is held in Supabase</b> and works. No key is needed in this browser.</p>'
+    :aiRelay.state==='error'?`<p class="bad">${esc(aiRelay.why)}</p>`
+    :aiRelay.state==='offline'?`<p class="bad">${esc(aiRelay.why)}</p>`
+    :aiRelay.state==='missing'?`<p class="muted">The key is not held in Supabase yet. ${saved?'A key is saved in this browser and is being used.':'Set it up below, or save a key in this browser.'}</p>`
+    :'<p class="muted">Checking Supabase…</p>';
+  const setup=`<details class="aisetup"><summary>How to hold the key in Supabase (one key for every device)</summary><ol>
+    <li>In Supabase, open <b>Edge Functions</b>, create a function with the editor, name it <b>ai</b>, replace its code with the relay code and deploy it. <button type="button" class="linkbtn" id="aiCopyRelay">Copy relay code</button></li>
+    <li>In that function's settings, turn <b>off</b> "Verify JWT". The relay checks who is signed in itself.</li>
+    <li>In <b>Edge Functions &gt; Secrets</b>, add <b>ANTHROPIC_API_KEY</b> (your key from <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>) and <b>AI_OWNER_EMAIL</b> (the email you sign in here with).</li>
+    <li>Press <b>Test connection</b>. When it connects through Supabase, remove any key saved in your browsers.</li></ol><textarea id="aiRelayText" rows="6" readonly hidden></textarea></details>`;
+  return `${status}
+    ${on?'':`<label class="f"><span>Claude API key kept in this browser${saved?' (leave blank to keep the saved one)':''}</span><input id="setKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>`}
+    <label class="f"><span>Model</span><input id="setModel" value="${esc(aiModel())}" autocomplete="off" spellcheck="false"></label>
+    <label class="f"><span>Read health reports with</span><select id="setReports">${[['ask','Ask me on the first import'],['ai','Claude AI (sends the PDF to Anthropic)'],['builtin','Built-in reader only (stays in this browser)']].map(([v,l])=>`<option value="${v}"${v===reportMode()?' selected':''}>${l}</option>`).join('')}</select></label>
+    <div class="btnrow"><button type="button" class="btn primary" id="saveAiSet">Save</button><button type="button" class="btn" id="testAi">Test connection</button>${saved?'<button type="button" class="btn" id="forgetKey">Remove key from this browser</button>':''}</div>
+    <p id="aiTestMsg" class="muted" role="status"></p>
+    ${setup}
+    <p class="muted">${on?'Anyone signed in to this tool as you can use the key through Supabase, so keep a strong password and a spend limit on the key.':'A key kept in the browser can be read by other pages on the same GitHub site. Use a separate key with a spend limit.'} Reading a report with Claude sends the whole PDF, including your name and date of birth.</p>`;
+}
+/* redraws only this part of Settings, keeping anything typed and any open instructions */
+function drawAiSettings(){
+  const box=$('#aiBox'); if(!box) return;
+  const keep=['setKey','setModel','setReports'].map(id=>[id,$('#'+id)?.value]), open=box.querySelector('details')?.open, msg=$('#aiTestMsg'), said=msg&&[msg.textContent,msg.className];
+  box.innerHTML=aiSetHtml();
+  for(const [id,v] of keep){const el=$('#'+id);if(el&&v!==undefined) el.value=v;}
+  if(open) box.querySelector('details').open=true;
+  if(said){$('#aiTestMsg').textContent=said[0];$('#aiTestMsg').className=said[1];}
 }
 async function exportAll(){
   const all=[];
@@ -874,6 +900,7 @@ async function enterApp(u){
   render();
   if(sb.auth.getUser) sb.auth.getUser().then(({data})=>{if(data&&data.user&&user&&data.user.id===user.id){user=data.user;lsSet(LS.maxHr,data.user.user_metadata?.maxHr||null);lsSet(LS.profile,data.user.user_metadata?.profile||null);lsSet(LS.targets,data.user.user_metadata?.targets||null);lsSet(LS.ftp,data.user.user_metadata?.ftpHistory||null);redrawGraphs();renderGarmin();}}).catch(()=>{});   // picks up zones changed on another device
   const healthReady=loadHealth().catch(e=>console.error(e));
+  probeRelay().catch(e=>console.error(e));
   loadGarmin().catch(e=>console.error(e));
   if(await loadRows()){
     syncOneDrive(); healthReady.then(()=>syncOneDrive());
@@ -890,7 +917,7 @@ async function initDb(){
   if(!window.supabase){showGate('signin','The database library did not load. Check the connection and reload the page.');return;}
   try{sb=window.supabase.createClient(c.url,c.key,{auth:{storageKey:LS.auth,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});}
   catch(e){lsSet(LS.sb,null);showGate('connect',e.message);return;}
-  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';aiRelay={state:'',why:'',model:''};lsSet(LS.aiRelay,null);lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
   const {data}=await sb.auth.getSession();
   if(data.session) await enterApp(data.session.user); else showGate('signin');
 }
@@ -936,7 +963,8 @@ document.addEventListener('click',async e=>{
   if(t.id==='askAi') return runAi($('#viewDlg').dataset.id);
   if(t.id==='copyAi') return copyForClaude($('#viewDlg').dataset.id);
   if(t.id==='saveKey'){const k=$('#aiKeyIn').value.trim();if(!k){toast('Paste the key first.');return;}lsSet(LS.aiKey,k);return runAi($('#viewDlg').dataset.id);}
-  if(t.id==='saveAiSet'){const k=$('#setKey').value.trim(), m=$('#setModel').value.trim();if(k)lsSet(LS.aiKey,k);lsSet(LS.aiModel,m&&m!==AI_MODEL?m:null);lsSet(LS.aiReports,$('#setReports').value==='ask'?null:$('#setReports').value);toast('Claude API settings saved.');renderHealth();drawAi();return openSettings();}
+  if(t.id==='aiCopyRelay'){return navigator.clipboard.writeText(AI_RELAY).then(()=>toast('Copied. Paste it into the ai function in Supabase.'),()=>{const a=$('#aiRelayText');a.hidden=false;a.value=AI_RELAY;a.select();toast('Select all the text in the box and copy it.');});}
+  if(t.id==='saveAiSet'){const k=($('#setKey')?.value||'').trim(), m=$('#setModel').value.trim();if(k)lsSet(LS.aiKey,k);lsSet(LS.aiModel,m&&m!==AI_MODEL?m:null);lsSet(LS.aiReports,$('#setReports').value==='ask'?null:$('#setReports').value);toast('Claude API settings saved.');renderHealth();drawAi();openSettings();return checkRelay();}
   if(t.id==='testAi') return testAi();
   if(t.id==='forgetKey'){lsSet(LS.aiKey,null);toast('Key removed from this browser.');renderHealth();drawAi();return openSettings();}
   if(d.delfile){readEditor();removeFile(d.delfile);return drawEditor();}
@@ -1369,6 +1397,52 @@ async function saveProfile(){
 const AI_MODEL='claude-sonnet-5-5';
 const aiKey=()=>lsGet(LS.aiKey)||'';
 const aiModel=()=>lsGet(LS.aiModel)||AI_MODEL;
+/* The key can be held in Supabase and used through the "ai" relay (ai-relay.ts); a key saved in this browser is the other way.
+   state: '' not checked yet, 'ok', 'missing' (no relay), 'error' (relay there but not working), 'offline' (could not tell) */
+const AI_RELAY="// Supabase Edge Function \"ai\": passes requests from your browser tools to the Claude (Anthropic) API.\n// The API key is read from this project's secrets. It is never in a web page and is never sent to a browser.\n// Secrets to add (Supabase > Edge Functions > Secrets):\n//   ANTHROPIC_API_KEY   the key from console.anthropic.com\n//   AI_OWNER_EMAIL      the email you sign in to the tools with: nobody else may use the relay\n//                       (if it is not set, GARMIN_OWNER_EMAIL is used)\n// Turn OFF \"Verify JWT with legacy secret\" for this function: it checks the signed-in user itself.\n\nconst AI = 'https://api.anthropic.com';\nconst ORIGINS = ['https://mkirsten583.github.io'];\nconst MAX_BYTES = 24 * 1024 * 1024;   // room for a 15 MB report once it is encoded\nconst MAX_TOKENS = 16000;\nconst WAIT_MS = 140000;               // the free plan stops a function at 150 seconds\nconst MODEL = /^claude-[a-z0-9.-]{1,60}$/;\nconst FIELDS = ['model', 'max_tokens', 'messages', 'system', 'output_config'];\n\nconst headers = (req) => {\n  const o = req.headers.get('origin') || '';\n  return {\n    'Access-Control-Allow-Origin': ORIGINS.includes(o) ? o : ORIGINS[0],\n    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',\n    'Access-Control-Allow-Methods': 'POST, OPTIONS',\n    'Cache-Control': 'no-store',\n    'Vary': 'Origin',\n  };\n};\nconst reply = (req, status, body) =>\n  new Response(JSON.stringify(body), { status, headers: { ...headers(req), 'Content-Type': 'application/json' } });\nclass Problem extends Error {\n  constructor(status, code, message) { super(message); this.status = status; this.code = code; }\n}\n\nasync function checkOwner(req) {\n  const owner = (Deno.env.get('AI_OWNER_EMAIL') || Deno.env.get('GARMIN_OWNER_EMAIL') || '').trim().toLowerCase();\n  if (!owner) throw new Problem(500, 'setup', 'Add the AI_OWNER_EMAIL secret in Supabase.');\n  const auth = req.headers.get('authorization') || '';\n  const apikey = req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY') || '';\n  const r = await fetch(Deno.env.get('SUPABASE_URL') + '/auth/v1/user', { headers: { Authorization: auth, apikey } });\n  if (!r.ok) throw new Problem(401, 'signin', 'Sign in to the tool again.');\n  const user = await r.json();\n  if ((user.email || '').toLowerCase() !== owner) throw new Problem(403, 'owner', 'This relay only works for its owner. Check the AI_OWNER_EMAIL secret.');\n}\n\nfunction apiKey() {\n  const key = (Deno.env.get('ANTHROPIC_API_KEY') || '').trim();\n  if (!key) throw new Problem(500, 'setup', 'Add the ANTHROPIC_API_KEY secret in Supabase.');\n  if (!/^[\\x21-\\x7e]+$/.test(key)) throw new Problem(500, 'setup', 'The ANTHROPIC_API_KEY secret has spaces or line breaks in it. Paste the key again.');\n  return key;\n}\n\nDeno.serve(async (req) => {\n  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(req) });\n  try {\n    if (req.method !== 'POST') throw new Problem(405, 'request', 'Not allowed.');\n    await checkOwner(req);\n    if (Number(req.headers.get('content-length')) > MAX_BYTES) throw new Problem(413, 'size', 'The file is too large for the AI service.');\n    const text = await req.text();\n    if (text.length > MAX_BYTES) throw new Problem(413, 'size', 'The file is too large for the AI service.');\n    let body; try { body = JSON.parse(text); } catch { throw new Problem(400, 'request', 'Not understood.'); }\n    const auth = { 'x-api-key': apiKey(), 'anthropic-version': '2023-06-01' };\n    const signal = AbortSignal.timeout(WAIT_MS);\n\n    // \"check\": is the key accepted and the model available? No AI request is made, so it costs nothing.\n    if (body?.check) {\n      const model = String(body.model || '');\n      if (!MODEL.test(model)) throw new Problem(400, 'request', 'That model name is not allowed.');\n      const r = await fetch(AI + '/v1/models/' + model, { headers: auth, signal });\n      const j = await r.json().catch(() => ({}));\n      if (!r.ok) return reply(req, r.status, j);\n      return reply(req, 200, { ok: true, model: String(j.display_name || model) });\n    }\n\n    const ask = body?.request;\n    if (!ask || typeof ask !== 'object' || !Array.isArray(ask.messages) || !ask.messages.length) throw new Problem(400, 'request', 'Not understood.');\n    const extra = Object.keys(ask).find((k) => !FIELDS.includes(k));\n    if (extra) throw new Problem(400, 'request', 'That setting is not allowed: ' + extra.slice(0, 20));\n    if (!MODEL.test(String(ask.model || ''))) throw new Problem(400, 'request', 'That model name is not allowed.');\n    if (!Number.isInteger(ask.max_tokens) || ask.max_tokens < 1 || ask.max_tokens > MAX_TOKENS) throw new Problem(400, 'request', 'The reply length asked for is not allowed.');\n    const r = await fetch(AI + '/v1/messages', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(ask), signal });\n    const out = await r.text();\n    return new Response(out, { status: r.status, headers: { ...headers(req), 'Content-Type': 'application/json' } });\n  } catch (e) {\n    if (e instanceof Problem) return reply(req, e.status, { code: e.code, error: e.message });\n    if (e.name === 'TimeoutError' || e.name === 'AbortError') return reply(req, 504, { code: 'slow', error: 'The AI took longer than Supabase allows (150 seconds on the free plan). Try again, or ask for something shorter.' });\n    console.error(e.message);\n    return reply(req, 502, { code: 'ai', error: 'The relay could not reach the AI service. Try again later.' });\n  }\n});\n";
+let aiRelay={state:'',why:'',model:''}, aiProbe=null;
+const aiRelayOn=()=>aiRelay.state==='ok'||(['','offline'].includes(aiRelay.state)&&!!lsGet(LS.aiRelay));
+const aiReady=()=>aiRelayOn()||!!aiKey();
+async function relayFetch(body,wait){
+  const {data}=await sb.auth.getSession(), c=sbConfig();
+  const res=await fetch(c.url+'/functions/v1/ai',{method:'POST',headers:{'content-type':'application/json',apikey:c.key,authorization:'Bearer '+(data?.session?.access_token||'')},body:JSON.stringify(body),signal:AbortSignal.timeout(wait)});
+  return {res,j:await res.json().catch(()=>({}))};
+}
+/* what went wrong, in words, for a reply that came by way of the relay */
+function relayProblem(status,j,model){
+  if(typeof j.error==='string') return j.error;   // the relay's own message
+  if(status===404&&(j.code==='NOT_FOUND'||!j.error)) return 'No "ai" function was found in Supabase.';
+  if(status===504||status===546) return 'The AI took longer than Supabase allows (150 seconds on the free plan). Try again, or ask for something shorter.';
+  if(!j.error&&(status===401||status===403)) return 'Supabase refused the request. Turn off "Verify JWT" for the ai function, or sign in again.';
+  if(status===401) return 'The API key held in Supabase was not accepted. Replace the ANTHROPIC_API_KEY secret.';
+  return aiProblem(status,j.error?.message||j.message||('HTTP '+status),model);
+}
+/* asks the relay whether the key and model work; costs nothing */
+async function checkRelay(model){
+  if(!sb||!user) return aiRelay;
+  const was=aiReady()+aiRelay.state;
+  try{
+    const {res,j}=await relayFetch({check:true,model:model||aiModel()},30000);
+    if(res.ok&&j.ok) aiRelay={state:'ok',why:'',model:j.model};
+    else aiRelay={state:res.status===404&&typeof j.error!=='string'&&!j.error?'missing':'error',why:relayProblem(res.status,j,model||aiModel()),model:''};
+  }catch(e){aiRelay={state:'offline',why:'No working "ai" function could be reached in Supabase. Set it up below, or check the connection.',model:''};}
+  if(aiRelay.state!=='offline') lsSet(LS.aiRelay,aiRelay.state==='ok'?1:null);
+  if(was!==aiReady()+aiRelay.state) aiRedraw();
+  return aiRelay;
+}
+const probeRelay=()=>aiProbe||(aiProbe=checkRelay().finally(()=>{aiProbe=null;}));
+/* the parts of the page that depend on whether AI can be used */
+function aiRedraw(){
+  renderHealth(); drawAi(); drawAiSettings();
+  if($('#progDlg').open&&tpDraft){readProgramForm();drawProgramDraft();}
+}
+/* 'relay' (key in Supabase), 'browser' (key saved here) or an error saying what is missing */
+async function aiRoute(){
+  if(aiRelay.state!=='ok') await probeRelay();
+  if(aiRelayOn()) return 'relay';
+  if(aiKey()) return 'browser';
+  throw new Error(aiRelay.why+' See Settings > Claude API.');
+}
 const aiBusy=new Set(), aiError={}, aiUnsaved={};
 function aiPrompt(r,detail){
   const a=r.data, m=maxHrInfo(a), lines=[];
@@ -1433,7 +1507,12 @@ function aiProblem(status,msg,model){
   return 'The AI service returned an error: '+msg;
 }
 async function aiRequest(body){
+  const route=await aiRoute();
   const send=async()=>{
+    if(route==='relay'){
+      try{return await relayFetch({request:body},160000);}
+      catch(e){throw new Error(e.name==='TimeoutError'?'The AI took too long to reply. Try again.':'Could not reach the relay in Supabase. Check the connection.');}
+    }
     let res;
     try{res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:aiHeaders(aiKey()),body:JSON.stringify(body),signal:AbortSignal.timeout(240000)});}
     catch(e){throw new Error(e.name==='TimeoutError'?'The AI took too long to reply. Try again.':'Could not reach the AI service. Check the connection.');}
@@ -1441,20 +1520,25 @@ async function aiRequest(body){
   };
   let {res,j}=await send();
   if(res.status===400&&/effort|output_config|json_schema|structured/i.test(j.error?.message||'')){delete body.output_config;({res,j}=await send());}   // another model may not take these settings
-  if(!res.ok) throw new Error(aiProblem(res.status,j.error?.message||('HTTP '+res.status),body.model));
+  if(!res.ok) throw new Error(route==='relay'?relayProblem(res.status,j,body.model):aiProblem(res.status,j.error?.message||('HTTP '+res.status),body.model));
   return j;
 }
 /* checks the key and model without running (or paying for) a request */
 async function testAi(){
-  const key=$('#setKey').value.trim()||aiKey(), model=$('#setModel').value.trim()||AI_MODEL, out=$('#aiTestMsg');
-  const say=(text,bad)=>{out.textContent=text;out.className=bad?'bad':'muted';};
-  if(!key) return say('Paste a key first.',true);
+  const typed=$('#setKey')?.value.trim()||'', model=$('#setModel').value.trim()||AI_MODEL;
+  const say=(text,bad)=>{const out=$('#aiTestMsg');if(out){out.textContent=text;out.className=bad?'bad':'muted';}};
   say('Checking…');
+  if(!typed){
+    const r=await checkRelay(model);
+    if(r.state==='ok') return say(`Connected through Supabase: the key held there works and ${r.model} is available.`);
+    if(!aiKey()) return say(r.state==='error'?r.why:'Paste a key first, or hold it in Supabase (steps below).',true);
+  }
+  const key=typed||aiKey();
   try{
     const res=await fetch('https://api.anthropic.com/v1/models/'+encodeURIComponent(model),{headers:aiHeaders(key),signal:AbortSignal.timeout(30000)});
     const j=await res.json().catch(()=>({}));
     if(!res.ok) return say(aiProblem(res.status,j.error?.message||('HTTP '+res.status),model),true);
-    say(`Connected: the key works and ${j.display_name||model} is available.${$('#setKey').value.trim()?' Press Save to keep it.':''}`);
+    say(`Connected: the key works and ${j.display_name||model} is available.${$('#setKey')?.value.trim()?' Press Save to keep it.':''}`);
   }catch(e){say('Could not reach the AI service. Check the connection.',true);}
 }
 async function callAi(prompt){
@@ -1473,7 +1557,7 @@ function drawAi(){
     ${aiError[id]?`<p class="bad">${esc(aiError[id])}</p>`:''}
     <div class="btnrow"><button type="button" class="btn primary" id="askAi" ${busy?'disabled':''}>${ai?'Ask again':'Ask AI to analyse this '+(what==='weights'?'session':what)}</button><button type="button" class="btn" id="copyAi">Copy for Claude</button><button type="button" class="btn" id="pasteAi" ${busy?'disabled':''}>Paste AI review</button></div>
     <div id="pastebox" hidden><label class="f"><span>Paste the review here${ai?' (it replaces the one above)':''}</span><textarea id="aiPasteIn" rows="8" maxlength="30000"></textarea></label><div class="btnrow"><button type="button" class="btn primary" id="savePaste">Save review</button><button type="button" class="btn" id="cancelPaste">Cancel</button></div></div>
-    ${aiKey()?'':`<div id="keybox" hidden><label class="f"><span>Anthropic API key (from console.anthropic.com, charged separately from a Claude subscription)</span><input id="aiKeyIn" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="muted">Kept in this browser only. Use a key just for this, with a spend limit. Or use Copy for Claude and paste into claude.ai instead.</p><button type="button" class="btn" id="saveKey">Save key and analyse</button></div>`}
+    ${aiReady()?'':`<div id="keybox" hidden><label class="f"><span>Anthropic API key (from console.anthropic.com, charged separately from a Claude subscription)</span><input id="aiKeyIn" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label><p class="muted">Kept in this browser only. Use a key just for this, with a spend limit. Or use Copy for Claude and paste into claude.ai instead.</p><button type="button" class="btn" id="saveKey">Save key and analyse</button></div>`}
     <p class="muted">Sends your profile (age, not date of birth), this exercise's figures, notes, zones and graph averages, plus your last 28 days of exercise summaries. No map points or pictures.</p>
     <textarea id="aiCopyText" rows="6" readonly hidden></textarea>`;
 }
@@ -1496,7 +1580,7 @@ async function saveAi(id,ai){
 }
 async function runAi(id){
   if(aiBusy.has(id)||!rowById(id)) return;
-  if(!aiKey()){const k=$('#keybox');if(k){k.hidden=false;$('#aiKeyIn').focus();k.scrollIntoView({block:'nearest'});}return;}
+  if(!aiReady()){const k=$('#keybox');if(k){k.hidden=false;$('#aiKeyIn').focus();k.scrollIntoView({block:'nearest'});}return;}
   aiBusy.add(id); delete aiError[id]; drawAi();
   try{
     const detail=await detailFor(id), model=aiModel();
@@ -1761,14 +1845,14 @@ function readProgramForm(){
 }
 function drawProgramDraft(){
   const t=tpDraft, d=$('#progDlg'); if(!t) return;
-  const busy=t.busy?'disabled':'', status=`${t.busy?'<p class="busy" role="status">Claude is writing your program. This can take a few minutes; you can close this and come back.</p>':''}${t.error?`<p class="bad" role="alert">${esc(t.error)}</p>`:''}`;
+  const busy=t.busy?'disabled':'', status=`${t.busy?`<p class="busy" role="status">${esc(t.progress||'Claude is writing your program.')} This can take a few minutes; you can close this and come back.</p>`:''}${t.error?`<p class="bad" role="alert">${esc(t.error)}</p>`:''}`;
   const paste=t.paste?`<label class="f"><span>Paste Claude's reply here</span><textarea id="tpPasteIn" rows="6"></textarea></label><div class="btnrow"><button type="button" class="btn primary" data-tpact="usepaste">Use this program</button></div>`:'';
   if(t.plan){
     d.innerHTML=`<div class="dhead">Check your program</div><div class="dbody">
       <div class="grid2"><label class="f wide"><span>Name</span><input id="tpFinalName" maxlength="80" value="${esc(t.name)}"></label>${tpCatField('tpFinalCat',t.category)}</div>
       ${tpPlanHtml(t.plan,{open:0})}
       <label class="f"><span>Want changes? Say what to alter</span><textarea id="tpChanges" rows="2" placeholder="e.g. move the long ride to Sunday, less lower-body weights">${esc(t.changes)}</textarea></label>
-      <div class="btnrow">${aiKey()?`<button type="button" class="btn" data-tpact="revise" ${busy}>Revise with Claude</button>`:''}<button type="button" class="btn" data-tpact="copy" ${busy}>Copy request for Claude</button><button type="button" class="btn" data-tpact="paste" ${busy}>Paste a program</button></div>
+      <div class="btnrow">${aiReady()?`<button type="button" class="btn" data-tpact="revise" ${busy}>Revise with Claude</button>`:''}<button type="button" class="btn" data-tpact="copy" ${busy}>Copy request for Claude</button><button type="button" class="btn" data-tpact="paste" ${busy}>Paste a program</button></div>
       ${paste}<textarea id="tpCopyText" rows="6" readonly hidden></textarea>${status}</div>
       <div class="dfoot"><button type="button" class="btn danger" data-tpact="discard" ${busy}>Discard</button><span class="sp"></span><button type="button" class="btn" data-close>Close</button><button type="button" class="btn primary" data-tpact="save" ${busy}>Save program</button></div>`;
   }else{
@@ -1783,8 +1867,8 @@ function drawProgramDraft(){
       <label class="f wide"><span>Equipment (optional)</span><input id="tpKit" maxlength="300" value="${esc(q.equipment)}" placeholder="e.g. smart trainer, dumbbells to 20 kg"></label>
       <label class="f wide"><span>Injuries or limits (optional)</span><input id="tpLimits" maxlength="600" value="${esc(q.limits)}"></label></div>
       <label class="tpcheck"><input type="checkbox" id="tpMine" ${q.mine?'checked':''}> Include my profile figures (age, never date of birth) and last 8 weeks of exercise</label>
-      <p class="muted">What you enter here is sent to Anthropic when you create or paste into Claude. General fitness guidance, not medical advice.${aiKey()?'':' To create it in this page, add your Claude API key in Settings; or use Copy request.'}</p>
-      <div class="btnrow">${aiKey()?`<button type="button" class="btn primary" data-tpact="create" ${busy}>Create with Claude</button>`:''}<button type="button" class="btn ${aiKey()?'':'primary'}" data-tpact="copy" ${busy}>Copy request for Claude</button><button type="button" class="btn" data-tpact="paste" ${busy}>Paste a program</button></div>
+      <p class="muted">What you enter here is sent to Anthropic when you create or paste into Claude. General fitness guidance, not medical advice.${aiReady()?'':' To create it in this page, set up your Claude API key in Settings; or use Copy request.'}</p>
+      <div class="btnrow">${aiReady()?`<button type="button" class="btn primary" data-tpact="create" ${busy}>Create with Claude</button>`:''}<button type="button" class="btn ${aiReady()?'':'primary'}" data-tpact="copy" ${busy}>Copy request for Claude</button><button type="button" class="btn" data-tpact="paste" ${busy}>Paste a program</button></div>
       ${paste}<textarea id="tpCopyText" rows="6" readonly hidden></textarea>${status}</div>
       <div class="dfoot"><button type="button" class="btn" data-tpact="discard" ${busy}>Clear</button><span class="sp"></span><button type="button" class="btn" data-close>Close</button></div>`;
   }
@@ -1837,18 +1921,38 @@ function tpTake(plan,source,model){
   t.plan=plan; t.source=source; t.model=model; t.paste=false; t.error=''; t.changes='';
   if(first){t.name=t.req.name||plan.title||`${t.req.category} program`;t.category=t.req.category;}
 }
+async function askPlan(model,prompt){
+  const j=await aiRequest({model,max_tokens:16000,output_config:{effort:'medium',format:{type:'json_schema',schema:programSchema()}},messages:[{role:'user',content:prompt}]});
+  if(j.stop_reason==='refusal') throw new Error('The AI declined this request.');
+  if(j.stop_reason==='max_tokens') throw new Error('The program was too long and got cut off. Try fewer weeks or sessions.');
+  return planFromText((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''));
+}
+/* Supabase stops a relayed request after 150 seconds, so a long program is written a few weeks at a time */
+const TP_PART=12;   // most sessions asked for in one relayed request
+async function writePlan(t,model,old,changes){
+  const q=t.req, prompt=programPrompt(q,old,changes);
+  const total=old?old.weeks.length:q.weeks, per=old?Math.max(1,...old.weeks.map(w=>w.sessions.length)):q.perWeek, size=Math.max(1,Math.floor(TP_PART/per));
+  if(await aiRoute()!=='relay'||total<=size) return askPlan(model,prompt);
+  let plan=null;
+  for(let from=1;from<=total;from+=size){
+    const to=Math.min(total,from+size-1), want=to-from+1;
+    t.progress=`Claude is writing weeks ${from} to ${to} of ${total}.`; if(tpDraft!==t) return plan; readProgramForm(); drawProgramDraft();
+    const sofar=plan?`\nWEEKS ALREADY WRITTEN (carry the build-up and easier weeks on from these; keep the same title, summary and cautions)\n${plan.weeks.map((w,i)=>`Week ${i+1}: ${w.focus}. ${w.sessions.map(s=>`${s.day} ${s.title} ${s.minutes} min, ${s.intensity}`).join('; ')}`).join('\n')}\n`:'';
+    const part=await askPlan(model,`${prompt}\n${sofar}\nTHIS REPLY IS ONE PART of a ${total} week program: put ONLY weeks ${from} to ${to} (exactly ${want} week${want===1?'':'s'}) in "weeks". The summary and cautions are about the whole program.`);
+    if(part.weeks.length<want) throw new Error(`The AI returned too few weeks for weeks ${from} to ${to}. Try again.`);
+    const weeks=part.weeks.slice(0,want);
+    plan=plan?{...plan,weeks:[...plan.weeks,...weeks]}:{...part,weeks};
+  }
+  return plan;
+}
 async function generateProgram(revise){
   readProgramForm(); const t=tpDraft; if(!t||t.busy) return;
   if(!revise&&!t.req.goal){t.error='Say what you want from the program first.';return drawProgramDraft();}
   if(revise&&!t.changes.trim()){t.error='Say what you want changed first.';return drawProgramDraft();}
-  t.busy=true; t.error=''; drawProgramDraft();
+  t.busy=true; t.error=''; t.progress=''; drawProgramDraft();
   try{
     const model=aiModel();
-    const j=await aiRequest({model,max_tokens:16000,output_config:{effort:'medium',format:{type:'json_schema',schema:programSchema()}},
-      messages:[{role:'user',content:programPrompt(t.req,revise?t.plan:null,t.changes.trim())}]});
-    if(j.stop_reason==='refusal') throw new Error('The AI declined this request.');
-    if(j.stop_reason==='max_tokens') throw new Error('The program was too long and got cut off. Try fewer weeks or sessions.');
-    const plan=planFromText((j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join(''));
+    const plan=await writePlan(t,model,revise?t.plan:null,t.changes.trim());
     if(tpDraft!==t) return;
     readProgramForm(); t.busy=false; tpTake(plan,'ai',model);
     if(!$('#progDlg').open) toast('Your program is ready: press Continue draft.');
@@ -2055,7 +2159,7 @@ const HELP=[
  ['3 × 10','Sets × repetitions (or intervals)','3 sets of 10 repetitions, or 3 efforts of 10 minutes if a time is given.']]],
 ['tech','Files and connections',[
  ['AI','Artificial intelligence','Here, Claude by Anthropic, used for reviews, report reading and programs.'],
- ['API, API key','Application programming interface','The way this page talks to another service. An API key is the private code that lets it; never share it.'],
+ ['API, API key','Application programming interface','The way this page talks to another service. An API key is the private code that lets it; never share it. Your Claude key can be held as a secret in Supabase, so it never reaches the browser.'],
  ['FIT (.fit)','Flexible and Interoperable Data Transfer','The activity file made by Garmin devices and Zwift.'],
  ['GPS','Global Positioning System','Satellite location, used for the route map.'],
  ['PDF','Portable Document Format','The file type of health reports and saved printouts.'],
@@ -2134,7 +2238,7 @@ function renderHealth(){
   else if(healthState==='loading') h+='<p class="muted">Loading…</p>';
   else if(!health.length) h+='<p class="muted">Import a DEXA, grip strength or VO2 max report, or drop the PDF anywhere on this page.</p>';
   else h+=health.slice(0,6).map(r=>`<button type="button" class="hrow" data-health="${esc(r.id)}"><b>${KINDS[r.kind]?.label||esc(r.kind)}</b><span class="muted">${fmtDate(r.local_date)}</span><span>${esc(healthLine(r))}</span></button>`).join('')+(health.length>6?`<p class="muted">Older records are listed under Trends.</p>`:'');
-  if(healthState==='ok') h+=healthBusy?`<p class="muted" role="status">${esc(healthBusy)}</p>`:`<p class="muted hfoot">${!aiKey()?'Reports are read by the built-in reader.':reportMode()==='ai'?'Reports are read by Claude AI.':reportMode()==='builtin'?'Reports are read by the built-in reader.':'You will be asked how to read the first report.'} <button type="button" class="linkbtn" id="aiSettings">${aiKey()?'Change':'Set up Claude AI'}</button></p>`;
+  if(healthState==='ok') h+=healthBusy?`<p class="muted" role="status">${esc(healthBusy)}</p>`:`<p class="muted hfoot">${!aiReady()?'Reports are read by the built-in reader.':reportMode()==='ai'?'Reports are read by Claude AI.':reportMode()==='builtin'?'Reports are read by the built-in reader.':'You will be asked how to read the first report.'} <button type="button" class="linkbtn" id="aiSettings">${aiReady()?'Change':'Set up Claude AI'}</button></p>`;
   box.innerHTML=h;
 }
 async function copySql(){
@@ -2400,7 +2504,7 @@ async function builtinRead(file){
 }
 const reason=e=>e.name==='Error'?e.message:'This PDF could not be read.';
 async function chooseReader(){
-  if(!aiKey()) return false;
+  if(!aiReady()) return false;
   if(reportMode()!=='ask') return reportMode()==='ai';
   const n=await ask('Read with Claude AI?','Claude reads the report for you. The whole PDF, including your name and date of birth, is sent to Anthropic and charged to your API key. The built-in reader keeps the file in this browser. Your choice is remembered and can be changed in Settings.',['Use Claude','Use built-in reader','Cancel']);
   if(n!==0&&n!==1) return null;
@@ -2420,7 +2524,7 @@ async function readReport(f,useAi){
   }
   try{return {...await builtinRead(f),by:'builtin'};}
   catch(e){
-    if(!aiKey()) throw new Error(reason(e)+' Claude AI can read other layouts: add an API key in Settings.');
+    if(!aiReady()) throw new Error(reason(e)+' Claude AI can read other layouts: set up the API key in Settings.');
     if(await ask('Try Claude AI?',`${f.name}: ${reason(e)} Claude may be able to read it. The whole PDF is sent to Anthropic.`,['Use Claude','Cancel'])!==0) throw e;
     healthBusy=`Reading ${f.name} with Claude…`; renderHealth();
     const ai=await readWithAi(f); if(!Object.keys(ai.values).length) throw new Error('The AI found no results in it.');
