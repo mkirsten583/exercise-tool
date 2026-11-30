@@ -203,7 +203,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.22 · files held in Supabase';
+const VERSION='2026-12-01 · exercise tool v1.23 · back up to OneDrive';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -363,9 +363,9 @@ async function odGetText(path){
 }
 async function fileBlob(f){
   const local=await idbGet(f.id).catch(()=>null); if(local) return local.blob;
-  if(f.sb){try{return await sbGet(f);}catch(e){if(!(f.uploaded&&msalAccount)) throw e;}}   // OneDrive is the fallback
-  if(!f.uploaded) throw new Error('This file is still waiting to upload from the device it was added on.');
-  return odBlob(f);
+  if(f.sb){try{return await sbGet(f);}catch(e){if(!msalAccount) throw e;}}   // OneDrive, then the backup copy, are the fallbacks
+  if(!msalAccount) throw new Error(f.uploaded?'Sign in to OneDrive to open this file.':'This file is still waiting to upload from the device it was added on.');
+  return (await fileFromOneDrive(f)).blob;
 }
 async function odBlob(f){
   if(!msalAccount) throw new Error('Sign in to OneDrive to open this file.');
@@ -796,7 +796,7 @@ function openSettings(){
     <div class="lab">Profile and heart rate zones</div>${user?profileHtml():'<p class="muted">Sign in first.</p>'}
     <div class="lab" id="aiSection">Claude API (AI feedback and report reading)</div>
     <div id="aiBox">${aiSetHtml()}</div>
-    <div class="lab">Backup</div><div class="btnrow"><button type="button" class="btn" id="export">Export all data</button><button type="button" class="btn" id="import">Import a backup</button></div>
+    <div class="lab">Backup</div><div id="backupBox">${backupSetHtml()}</div>
     <p class="muted">Version ${VERSION}${c?' · '+esc(c.url):''}</p>
   </div><div class="dfoot"><span class="sp"></span><button type="button" class="btn primary" data-close>Close</button></div>`;
   showCalc();
@@ -888,6 +888,8 @@ async function importBackup(file){
     if(recs.length||plans.length) await loadHealth();
     if(days.length){await saveDays(Object.fromEntries(days.map(r=>[r.local_date,cleanDay(r.data)])));renderGarmin();}
     toast(`Imported ${fresh.length+recs.length+days.length+plans.length}.${names.length?' Settings restored.':''}`); afterChange();
+    const hasFile=fresh.some(r=>r.data.files?.length)||recs.some(r=>r.data.file);
+    if(hasFile&&await checkStorage()==='ok') startCopy();   // brings any missing files back from OneDrive
   }catch(e){toast(e.message);}
 }
 
@@ -926,7 +928,7 @@ async function initDb(){
   if(!window.supabase){showGate('signin','The database library did not load. Check the connection and reload the page.');return;}
   try{sb=window.supabase.createClient(c.url,c.key,{auth:{storageKey:LS.auth,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});}
   catch(e){lsSet(LS.sb,null);showGate('connect',e.message);return;}
-  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';aiRelay={state:'',why:'',model:''};sbf={state:'',error:'',busy:'',result:null};lsSet(LS.aiRelay,null);lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){bkp={busy:'',text:'',failed:[]};user=null;rows=[];loaded=false;health=[];programs=[];tpDraft=null;healthState='loading';healthQueue=[];healthBusy='';gDays=[];gState='loading';gResult=null;gBusy='';aiRelay={state:'',why:'',model:''};sbf={state:'',error:'',busy:'',result:null};lsSet(LS.aiRelay,null);lsSet(GLS.synced,null);lsSet(GLS.pending,null);lsSet(LS.cache,null);lsSet(LS.targets,null);lsSet(LS.ftp,null);lsSet(LS.profile,null);lsSet(LS.maxHr,null);$$('dialog[open]').forEach(d=>d.close());showGate('signin');}});
   const {data}=await sb.auth.getSession();
   if(data.session) await enterApp(data.session.user); else showGate('signin');
 }
@@ -2168,6 +2170,7 @@ const HELP=[
  ['% FTP','Percentage of FTP','A power target: 90% of a 200 W FTP is 180 W.'],
  ['3 × 10','Sets × repetitions (or intervals)','3 sets of 10 repetitions, or 3 efforts of 10 minutes if a time is given.']]],
 ['tech','Files and connections',[
+ ['Backup','','Settings > Back up to OneDrive saves your data, and a copy of each file, in the Backup folder in OneDrive. Import a backup brings the data back, and files that have gone missing are copied back from the same folder.'],
  ['AI','Artificial intelligence','Here, Claude by Anthropic, used for reviews, report reading and programs.'],
  ['API, API key','Application programming interface','The way this page talks to another service. An API key is the private code that lets it; never share it. Your Claude key can be held as a secret in Supabase, so it never reaches the browser.'],
  ['FIT (.fit)','Flexible and Interoperable Data Transfer','The activity file made by Garmin devices and Zwift.'],
@@ -2796,17 +2799,19 @@ async function copyFiles(){
   const have=await sbfList(), holders=fileHolders(), total=holders.reduce((n,h)=>n+h.files.length,0);
   let n=0, copied=0, there=0, needsOd=false; const failed=[];
   for(const h of holders){
-    const done=[], gone=[];
+    const done=[], gone=[], restored=[];
     for(const f of h.files){
       sbf.busy=`Checking file ${++n} of ${total}…`; drawFilesBox();
       if(have.has(f.id)){there++; if(!f.sb) done.push(f.id); continue;}
       try{
         let blob=(await idbGet(f.id).catch(()=>null))?.blob;
-        if(!blob){if(!f.uploaded) throw new Error('still waiting to upload from the device it was added on');blob=await odBlob(f);}
-        await sbPut(f,blob); done.push(f.id); copied++;
+        let fromBackup=false;
+        if(!blob) ({blob,fromBackup}=await fileFromOneDrive(f));
+        await sbPut(f,blob); (fromBackup?restored:done).push(f.id); copied++;
       }catch(e){if(e.reauth||!msalAccount) needsOd=true; failed.push(`${f.name}: ${e.message}`); if(f.sb) gone.push(f.id);}
     }
     if(done.length) await markFiles(h,done,{sb:true});
+    if(restored.length) await markFiles(h,restored,{sb:true,uploaded:false});   // the next sync puts it back in its usual OneDrive place
     if(gone.length) await markFiles(h,gone,{sb:false});
   }
   sbf.result={text:`${copied} file${copied===1?'':'s'} copied. ${there} already there.${failed.length?` ${failed.length} not copied.`:' All files are in Supabase.'}${needsOd?' Sign in to OneDrive, then press the button again.':''}`,failed};
@@ -2839,11 +2844,104 @@ function drawFilesBox(){
   if(open&&box.querySelector('details')) box.querySelector('details').open=true;
 }
 function filesClick(id){
+  if(id==='bkpNow'){startBackup();return true;}
   if(id==='sbfCopy'){startCopy();return true;}
   if(id==='sbfCheck'){checkStorage().then(s=>{if(s==='ok') syncOneDrive();});return true;}
   if(id==='sbfSql'){navigator.clipboard.writeText(STORAGE_SQL).then(()=>toast('Copied. Paste it into the Supabase SQL Editor.'),()=>{const t=$('#sbfText');t.hidden=false;t.value=STORAGE_SQL;t.select();toast('Select all the text in the box and copy it.');});return true;}
   return false;
 }
+
+/* ---------- back up to OneDrive: one compressed file of the database, plus a copy of each file not yet there.
+   Nothing in the backup folder is ever deleted. Import a backup reads the data file; "Check the files" brings files back. ---------- */
+const BACKUP_FOLDER=ONEDRIVE_FOLDER+'/Backup', LS_BACKUP='exercise-backup-last-v1';
+let bkp={busy:'',text:'',failed:[]};
+const backupPath=f=>`${BACKUP_FOLDER}/Files/${f.id} ${String(f.name||'file').replace(/[\\/:*?"<>|#%]+/g,'-').slice(-80).replace(/[. ]+$/,'')}`;
+/* the file from its usual OneDrive place, otherwise from the backup copy */
+async function fileFromOneDrive(f){
+  if(f.uploaded) try{return {blob:await odBlob(f)};}catch(e){if(e.reauth||!msalAccount) throw e;}
+  try{return {blob:await odBlob({path:backupPath(f)}),fromBackup:true};}
+  catch(e){
+    if(e.reauth||!msalAccount) throw e;
+    throw new Error(f.uploaded?'The file was not found in OneDrive or in the backup folder.':'still waiting to upload from the device it was added on');
+  }
+}
+/* a whole table read fresh from the database, so a backup never relies on what this page happens to hold */
+async function readTable(table,cols,order,missing){
+  const all=[];
+  for(let from=0;;from+=500){
+    const {data,error}=await sb.from(table).select(cols).order(order).range(from,from+499);
+    if(error){if(missing&&missing(error)) return all; throw new Error(sbFail(error));}
+    all.push(...data); if(data.length<500) return all;
+  }
+}
+async function fullBackup(){
+  const acts=await readTable('activities','id,data,detail','id');
+  const recs=await readTable('health_records','id,local_date,kind,data','id',noTable);
+  const days=await readTable('garmin_days','local_date,data','local_date',noGarminTable);
+  const got=sb.auth.getUser?await sb.auth.getUser():null;
+  if(got?.error) throw new Error('The profile and targets could not be read: '+got.error.message);
+  const m=got?.data?.user?.user_metadata||user.user_metadata||{};
+  return {app:'exercise-tool',version:2,made:new Date().toISOString(),rows:acts,health:recs.filter(r=>r.kind!=='program'),garmin:days,programs:recs.filter(r=>r.kind==='program'),
+    settings:{profile:m.profile||null,maxHr:m.maxHr||null,ftpHistory:m.ftpHistory||[],targets:m.targets||{}}};
+}
+const countText=j=>`${j.rows.length} exercise${j.rows.length===1?'':'s'}, ${j.health.length} health record${j.health.length===1?'':'s'}, ${j.programs.length} training program${j.programs.length===1?'':'s'}, ${j.garmin.length} day${j.garmin.length===1?'':'s'} of Garmin figures`;
+async function odNames(folder){
+  const names=new Map();
+  let url=itemUrl(folder)+':/children?$select=name,size&$top=200';
+  while(url){
+    const r=await graph(url); if(r.status===404) return names;
+    if(!r.ok) throw new Error('The backup folder could not be read (HTTP '+r.status+').');
+    const j=await r.json(); for(const x of j.value||[]) names.set(x.name.toLowerCase(),x.size);
+    url=j['@odata.nextLink'];
+  }
+  return names;
+}
+async function runBackup(){
+  const say=t=>{bkp.busy=t;drawBackupBox();};
+  if(!await graphToken()) throw Object.assign(new Error('Sign in to OneDrive again'),{reauth:true});
+  say('Reading the database…');
+  const j=await fullBackup(), now=new Date(), p=n=>String(n).padStart(2,'0');
+  const stamp=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  let blob=new Blob([JSON.stringify(j)],{type:'application/json'}), ext='.json';
+  if(typeof CompressionStream==='function'){blob=new Blob([await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()],{type:'application/gzip'});ext='.json.gz';}
+  const name=`exercise-backup-${stamp}${ext}`, path=BACKUP_FOLDER+'/'+name;
+  say('Saving the data…'); await odUpload(path,blob);
+  /* read it back before calling it saved */
+  let back; try{back=JSON.parse(await backupText(await odBlob({path})));}catch(e){if(e.reauth) throw e;}
+  if(!back||back.rows?.length!==j.rows.length||back.garmin?.length!==j.garmin.length) throw new Error('The saved backup could not be read back correctly. Try again.');
+  const files=[...j.rows.flatMap(r=>r.data.files||[]),...[...j.health,...j.programs].map(r=>r.data.file).filter(Boolean)];
+  const have=files.length?await odNames(BACKUP_FOLDER+'/Files'):new Map();
+  let n=0, copied=0, there=0; const failed=[];
+  for(const f of files){
+    say(`Backing up file ${++n} of ${files.length}…`);
+    const to=backupPath(f), old=have.get(to.slice(to.lastIndexOf('/')+1).toLowerCase());
+    if(old!==undefined&&(!f.size||old===f.size)){there++;continue;}
+    try{
+      let data=(await idbGet(f.id).catch(()=>null))?.blob;
+      if(!data&&f.sb) data=await sbGet(f).catch(()=>null);
+      if(!data) data=(await fileFromOneDrive(f)).blob;
+      await odUpload(to,data); copied++;
+    }catch(e){if(e.reauth) throw e; failed.push(`${f.name}: ${e.message}`);}
+  }
+  lsSet(LS_BACKUP,{user:user.id,at:now.toISOString(),missing:failed.length});
+  bkp.text=`Saved ${name} (${countText(j)}). Files: ${copied} copied, ${there} already in the backup.${failed.length?` ${failed.length} NOT backed up.`:''}`;
+  bkp.failed=failed;
+}
+function startBackup(){
+  if(bkp.busy) return;
+  if(!msalAccount){bkp={busy:'',text:'Sign in to OneDrive (above), then press the button again.',failed:[]};drawBackupBox();return;}
+  bkp={busy:'Starting…',text:'',failed:[]}; drawBackupBox();
+  odChain=odChain.then(runBackup).catch(e=>{console.error(e);bkp.text=e.reauth?'Not backed up. Sign in to OneDrive again, then press the button.':'The backup did not finish: '+e.message;}).then(()=>{bkp.busy='';drawBackupBox();});
+  return odChain;
+}
+function backupSetHtml(){
+  const last=lsGet(LS_BACKUP), mine=last&&user&&last.user===user.id;
+  return `<div class="btnrow"><button type="button" class="btn primary" id="bkpNow"${!user||bkp.busy?' disabled':''}>Back up to OneDrive</button><button type="button" class="btn" id="export">Export all data</button><button type="button" class="btn" id="import">Import a backup</button></div>
+    <p class="muted" id="bkpMsg" role="status">${esc(bkp.busy||bkp.text)}</p>
+    ${bkp.failed.length?`<ul class="sbffail">${bkp.failed.slice(0,20).map(x=>`<li>${esc(x)}</li>`).join('')}${bkp.failed.length>20?`<li>and ${bkp.failed.length-20} more</li>`:''}</ul>`:''}
+    <p class="muted">${mine?`Last backup from this browser: <b>${esc(new Date(last.at).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}))}</b>${last.missing?` (${last.missing} file${last.missing===1?'':'s'} missing)`:''}. `:'No backup made from this browser yet. '}Back up to OneDrive saves your data and files in <b>${esc(BACKUP_FOLDER)}</b>.</p>`;
+}
+function drawBackupBox(){const box=$('#backupBox'); if(box) box.innerHTML=backupSetHtml();}
 /* ---------- health trend report: results by date, charts and scan pictures, for screen, printing or saving ---------- */
 const REPORT_FIGURES={dexa:['bodyFat','fatMass','leanMass','totalMass','visceral','lmi','almi','androidFat','gynoidFat','agRatio','bmd','bmc','bmdSpine','rmr','symmetry','longevity']};
 const tidy=v=>Math.round(v*1000)/1000;
