@@ -186,7 +186,7 @@ body.reporting{overflow:hidden}
 <dialog id="choiceDlg"></dialog>
 <input type="file" id="fileIn" multiple hidden accept=".fit,.zip,.pdf,image/*,application/octet-stream">
 <input type="file" id="pdfIn" multiple hidden accept=".pdf,application/pdf">
-<input type="file" id="backupIn" hidden accept=".json,application/json">
+<input type="file" id="backupIn" hidden accept=".json,.gz,application/json,application/gzip">
 <div id="report" hidden></div>
 <div id="tip" hidden></div>
 <div id="toast" role="status"></div>
@@ -201,7 +201,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-11-29 · exercise tool v1.19 · help page';
+const VERSION='2026-12-01 · exercise tool v1.20 · full backup restore';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',autotry:'exercise-autosignin-at-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -801,24 +801,58 @@ function openSettings(){
 async function exportAll(){
   const all=[];
   for(let from=0;;from+=500){const {data,error}=await sb.from('activities').select('id,data,detail').order('id').range(from,from+499);if(error){toast(sbFail(error));return;}all.push(...data);if(data.length<500)break;}
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'exercise-tool',version:1,rows:all,health,garmin:gDays,programs})],{type:'application/json'}));
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'exercise-tool',version:2,rows:all,health,garmin:gDays,programs,settings:{profile:getProfile(),maxHr:enteredMax()||null,ftpHistory:ftpHistory(),targets:getTargets()}})],{type:'application/json'}));
   a.download=`exercise-export-${todayStr()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+/* the automatic backup is compressed (.json.gz); an exported file is plain text */
+async function backupText(file){
+  const head=new Uint8Array(await file.slice(0,2).arrayBuffer());
+  if(head[0]!==0x1f||head[1]!==0x8b) return file.text();
+  if(typeof DecompressionStream!=='function') throw new Error('This browser cannot open a compressed backup. Use an up to date Chrome, Edge or Safari.');
+  try{return await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();}
+  catch(e){throw new Error('That backup file is damaged and cannot be opened. Try an older one.');}
+}
+/* profile, max heart rate, FTP history and targets held in a backup, only where none is saved now */
+function backupSettings(j){
+  const s=j.settings||j.account?.user_metadata||{}, now=user.user_metadata||{}, out={};
+  const filled=v=>v&&typeof v==='object'?Object.keys(v).length>0:!!v;
+  const p={}, q=s.profile||{};
+  if(isDay(q.dob)) p.dob=q.dob;
+  if(Object.hasOwn(GENDERS,q.gender)) p.gender=q.gender;
+  if(Object.hasOwn(HR_FORMULAS,q.formula)) p.formula=q.formula;
+  for(const [k,,min,max] of PROFILE_FIELDS) if(Number.isFinite(q[k])&&q[k]>=min&&q[k]<=max) p[k]=q[k];
+  const hist=(Array.isArray(s.ftpHistory)?s.ftpHistory:[]).filter(x=>x&&Number.isFinite(x.ftp)&&x.ftp>=50&&x.ftp<=600&&(x.from===''||isDay(x.from))).map(x=>({from:x.from,ftp:x.ftp}));
+  const targets={};
+  for(const [k,[min,max]] of Object.entries(TFIELDS)){const v=s.targets?.[k];if(Number.isFinite(v)&&v>=min&&v<=max) targets[k]=v;}
+  if(filled(p)&&!filled(now.profile)) out.profile=p;
+  if(Number.isFinite(s.maxHr)&&s.maxHr>=100&&s.maxHr<=230&&!now.maxHr) out.maxHr=s.maxHr;
+  if(hist.length&&!filled(now.ftpHistory)) out.ftpHistory=hist;
+  if(filled(targets)&&!filled(now.targets)) out.targets=targets;
+  return out;
+}
+async function restoreSettings(s){
+  const {error}=await sb.auth.updateUser({data:s}); if(error) throw new Error('The profile and targets were not restored: '+error.message);
+  user.user_metadata={...(user.user_metadata||{}),...s};
+  for(const [k,ls] of [['profile',LS.profile],['maxHr',LS.maxHr],['ftpHistory',LS.ftp],['targets',LS.targets]]) if(k in s) lsSet(ls,s[k]);
+  redrawGraphs(); renderGarmin();
 }
 async function importBackup(file){
   try{
-    const j=JSON.parse(await file.text()); if(j.app!=='exercise-tool'||!Array.isArray(j.rows)) throw new Error('That is not an Exercise Tool backup.');
+    let j; const text=await backupText(file); try{j=JSON.parse(text);}catch(e){throw new Error('That file is not a readable backup.');} if(j.app!=='exercise-tool'||!Array.isArray(j.rows)) throw new Error('That is not an Exercise Tool backup.');
     const fresh=j.rows.filter(r=>r.id&&r.data&&TYPES[r.data.type]&&!rowById(r.id));
     const recs=healthState==='ok'?(j.health||[]).filter(r=>r.id&&r.data&&r.data.values&&KINDS[r.kind]&&!healthById(r.id)):[];
     const days=gState==='ok'?(Array.isArray(j.garmin)?j.garmin:[]).filter(r=>isDay(r?.local_date)&&!gDays.some(x=>x.local_date===r.local_date)):[];
     const plans=healthState==='ok'?(Array.isArray(j.programs)?j.programs:[]).filter(r=>r?.id&&r.data&&cleanPlan(r.data.plan)&&isDay(r.local_date)&&!programById(r.id)):[];
-    if(!fresh.length&&!recs.length&&!days.length&&!plans.length){toast('Nothing new in that backup.');return;}
-    if(await ask('Import backup',`${fresh.length} exercises, ${recs.length} health records and ${days.length} days of Garmin figures${plans.length?` and ${plans.length} training programs`:''} will be added. Existing ones are left as they are.`,['Import','Cancel'])!==0) return;
+    const settings=backupSettings(j), names=Object.keys(settings).map(k=>({profile:'profile',maxHr:'maximum heart rate',ftpHistory:'FTP history',targets:'daily targets'}[k]));
+    if(!fresh.length&&!recs.length&&!days.length&&!plans.length&&!names.length){toast('Nothing new in that backup.');return;}
+    if(await ask('Import backup',`${fresh.length} exercises, ${recs.length} health records and ${days.length} days of Garmin figures${plans.length?` and ${plans.length} training programs`:''} will be added. Existing ones are left as they are.${names.length?` Also restored, as none is saved now: ${names.join(', ')}.`:''}`,['Import','Cancel'])!==0) return;
     for(const r of fresh) await insertRow(r.id,r.data,r.detail);
     for(const r of recs){const {error}=await sb.from('health_records').insert({id:r.id,local_date:r.local_date,kind:r.kind,data:cleanHealth(r).data,rev:1}).select('id').single();if(error)throw new Error(sbFail(error));}
     for(const r of plans){const {error}=await sb.from('health_records').insert({id:r.id,local_date:r.local_date,kind:'program',data:cleanProgram(r).data,rev:1}).select('id').single();if(error)throw new Error(sbFail(error));}
+    if(names.length) await restoreSettings(settings);
     if(recs.length||plans.length) await loadHealth();
     if(days.length){await saveDays(Object.fromEntries(days.map(r=>[r.local_date,cleanDay(r.data)])));renderGarmin();}
-    toast(`Imported ${fresh.length+recs.length+days.length+plans.length}.`); afterChange();
+    toast(`Imported ${fresh.length+recs.length+days.length+plans.length}.${names.length?' Settings restored.':''}`); afterChange();
   }catch(e){toast(e.message);}
 }
 
