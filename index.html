@@ -105,6 +105,7 @@ figure.zones,figure.power{margin:0 0 12px}.zones figcaption,.power figcaption{di
 .hrow{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:9px 2px}.hrow:hover{background:var(--hover)}
 .trend{margin:0 0 14px}.trend svg{width:100%;height:auto;display:block}.trend text{fill:var(--muted);font-size:11px}.trend .grid{stroke:var(--line);stroke-width:1}
 .trend polyline{fill:none;stroke-width:2}.trend polyline.s0{stroke:var(--data)}.trend polyline.s1{stroke:var(--s1)}.trend circle{stroke:var(--surface);stroke-width:2}.trend circle.s0{fill:var(--data)}.trend circle.s1{fill:var(--s1)}.trend circle.hit{fill:transparent;stroke:none}
+.trend polygon.area{stroke:none;opacity:.12}.trend polygon.area.s0{fill:var(--data)}.trend polygon.area.s1{fill:var(--s1)}.trend circle.dot{stroke-width:1.5}.trend rect.miss{opacity:.5}.trend rect.tband{fill:var(--ok);opacity:.13}.trend .tline{stroke:var(--ok);stroke-width:1.5;stroke-dasharray:6 4}.trend text.tlabel{fill:var(--ok);font-size:11px;font-weight:600;paint-order:stroke;stroke:var(--surface);stroke-width:3px}.trend rect.hit:hover{fill:var(--line);opacity:.35}.legend i.tkey{width:16px;height:0;border-radius:0;background:none;border-top:2px dashed var(--ok);vertical-align:middle}.legend i.tkey.band{height:9px;border:0;background:var(--ok);opacity:.35;border-radius:2px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;margin:2px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:var(--data)}.legend i.s1{background:var(--s1)}
 .dbody h3{margin:6px 0 0;font-size:15px}.scans{display:flex;gap:12px;justify-content:center;margin:10px 0}.scans figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;flex:0 1 220px}.scans button{border:0;background:none;padding:0;max-width:100%}.scans img{display:block;max-width:100%;max-height:440px;margin:auto;border-radius:8px}.scans figcaption{font-size:12px;color:var(--muted);text-align:center}
 .tk-good{--t:var(--ok)}.tk-close{--t:var(--warn)}.tk-off{--t:var(--bad)}.tk-sofar{--t:var(--data)}.tk-none{--t:var(--muted)}
@@ -203,7 +204,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.26 · top buttons in Help';
+const VERSION='2026-12-01 · exercise tool v1.27 · Garmin chart targets';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -3555,29 +3556,54 @@ async function gCopy(text,done){
 }
 
 /* ----- daily trends ----- */
+/* the target drawn on a chart: a band for sleep, a dashed line for the others; null when none is set */
+function chartTarget(key,day){
+  if(!TFIELDS[key]) return null;
+  const t=getTargets()[key]??suggestedTarget(key,day).v; if(t==null) return null;
+  const n=v=>(+v.toFixed(2)).toLocaleString('en-AU');
+  if(key==='sleepH'){const top=Math.max(ageOn(getProfile().dob,todayStr())>=65?8:9,t+1);return {lo:t,hi:top,label:`Target ${n(t)} to ${n(top)} h`,dir:'band'};}
+  if(key==='rhr'||key==='stress') return {lo:t,label:`Target ${n(t)} or less`,dir:'max'};
+  if(key==='weight') return {lo:t,label:`Goal ${n(t)} kg`,dir:'goal'};
+  return {lo:t,label:`Target ${n(t)} or more`,dir:'min'};
+}
 function dailyChart([title,unit,series,kind],days,from,to){
   const t0=dateOf(from).getTime(), t1=dateOf(to).getTime(), DAY=86400000, n=Math.round((t1-t0)/DAY)+1;
   const lines=series.map(([key,name],i)=>({key,name,i,pts:days.filter(r=>r.data[key]!=null).map(r=>({d:r.local_date,k:Math.round((dateOf(r.local_date).getTime()-t0)/DAY),v:r.data[key]}))})).filter(s=>s.pts.length);
   if(!lines.length) return '';
-  const all=lines.flatMap(s=>s.pts.map(p=>p.v)), bar=kind==='bar';
-  let lo=bar?0:Math.min(...all), hi=Math.max(...all); const pad=(hi-lo)*.12||Math.max(1,hi*.1); if(!bar) lo=Math.max(0,lo-pad); hi+=pad;
-  const W=560,H=140,L=48,R=6, step=(W-L-R)/n, x=k=>L+(k+.5)*step, y=v=>H-6-(v-lo)/(hi-lo)*(H-14);
-  const num=v=>{const k=hi-lo<5?100:hi-lo<50?10:1;return (Math.round(v*k)/k).toLocaleString('en-AU');};
-  const day=d=>dateOf(d).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'2-digit'});
-  const avg=s=>Math.round(s.pts.reduce((a,p)=>a+p.v,0)/s.pts.length*10)/10;
-  let marks='';
+  const bar=kind==='bar', tg=chartTarget(series[0][0],to), tgOn=tg&&lines[0].key===series[0][0];
+  const all=lines.flatMap(s=>s.pts.map(p=>p.v)); if(tgOn) all.push(tg.lo,...(tg.hi!=null?[tg.hi]:[]));
+  /* round the scale to even steps so the grid lines fall on easy numbers */
+  let lo=bar?0:Math.min(...all), hi=Math.max(...all); const raw=((hi-lo)||Math.max(1,hi*.2))*(bar?1.08:1.2)/4, mag=10**Math.floor(Math.log10(raw)), st=[1,2,2.5,5,10].map(m=>m*mag).find(v=>v>=raw);
+  lo=bar?0:Math.max(0,Math.floor((lo-(hi-lo)*.08)/st)*st); hi=Math.max(Math.ceil(hi/st)*st,lo+st*2); const ticks=[]; for(let v=lo;v<=hi+st/1e6;v+=st) ticks.push(+v.toFixed(6));
+  const W=560,H=196,L=50,R=8,T=12,B=H-26, step=(W-L-R)/n, x=k=>L+(k+.5)*step, y=v=>B-(v-lo)/(hi-lo)*(B-T);
+  const dec=st<1?(st<.1?2:1):0, num=v=>v.toLocaleString('en-AU',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+  const day=d=>dateOf(d).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'2-digit'}), dshort=k=>new Date(t0+k*DAY).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+  const avg=s=>{const m=s.pts.reduce((a,p)=>a+p.v,0)/s.pts.length;return bar||m>=1000?Math.round(m):Math.round(m*10)/10;}, last=s=>s.pts.reduce((a,p)=>p.k>a.k?p:a);
+  const met=v=>!tgOn||tg.dir==='goal'?true:tg.dir==='max'?v<=tg.lo:tg.dir==='band'?v>=tg.lo:v>=tg.lo;
+  let under='',marks='';
+  if(tgOn&&tg.dir==='band') under+=`<rect class="tband" x="${L}" y="${y(tg.hi).toFixed(1)}" width="${W-L-R}" height="${(y(tg.lo)-y(tg.hi)).toFixed(1)}"/>`;
   for(const s of lines){
-    if(bar){const w=Math.max(1,step-Math.min(2,step*.3));marks+=s.pts.map(p=>`<rect class="s${s.i}" x="${(x(p.k)-w/2).toFixed(1)}" y="${y(p.v).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0,H-6-y(p.v)).toFixed(1)}"/>`).join('');continue;}
-    let run=[]; const flush=()=>{if(run.length>1) marks+=`<polyline class="s${s.i}" points="${run.map(p=>`${x(p.k).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"/>`;else if(run.length) marks+=`<circle class="s${s.i}" cx="${x(run[0].k).toFixed(1)}" cy="${y(run[0].v).toFixed(1)}" r="4"/>`;run=[];};
+    if(bar){const w=Math.max(1,step-Math.min(2,step*.3));marks+=s.pts.map(p=>`<rect class="s${s.i}${met(p.v)?'':' miss'}" x="${(x(p.k)-w/2).toFixed(1)}" y="${y(p.v).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0,B-y(p.v)).toFixed(1)}" rx="${Math.min(2,w/2).toFixed(1)}"/>`).join('');continue;}
+    let run=[]; const flush=()=>{
+      if(run.length>1){const pts=run.map(p=>`${x(p.k).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+        if(lines.length===1) under+=`<polygon class="area s${s.i}" points="${x(run[0].k).toFixed(1)},${B} ${pts} ${x(run[run.length-1].k).toFixed(1)},${B}"/>`;
+        marks+=`<polyline class="s${s.i}" points="${pts}"/>`;}
+      else if(run.length) marks+=`<circle class="s${s.i}" cx="${x(run[0].k).toFixed(1)}" cy="${y(run[0].v).toFixed(1)}" r="4"/>`;
+      run=[];};
     for(const p of s.pts.slice().sort((a,b)=>a.k-b.k)){if(run.length&&p.k-run[run.length-1].k>(s.key==='weight'?3650:1)) flush();run.push(p);}   // weigh-ins are occasional: joined across the gaps
     flush();
+    if(s.pts.length<=60) marks+=s.pts.map(p=>`<circle class="dot s${s.i}" cx="${x(p.k).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3"/>`).join('');
   }
+  let tline='';
+  if(tgOn){const ys=y(tg.lo).toFixed(1);
+    tline=(tg.dir==='band'?`<line class="tline" x1="${L}" x2="${W-R}" y1="${y(tg.hi).toFixed(1)}" y2="${y(tg.hi).toFixed(1)}"/>`:'')+`<line class="tline" x1="${L}" x2="${W-R}" y1="${ys}" y2="${ys}"/><text class="tlabel" x="${W-R-2}" y="${(tg.dir==='band'?y(tg.hi)-4:(tg.dir==='max'?y(tg.lo)+13:y(tg.lo)-5)).toFixed(1)}" text-anchor="end">${esc(tg.label)}</text>`;}
   const hits=Array.from({length:n},(_,k)=>{const at=lines.map(s=>({s,p:s.pts.find(p=>p.k===k)})).filter(o=>o.p);if(!at.length)return '';
-    return `<rect class="hit" x="${(L+k*step).toFixed(1)}" y="0" width="${step.toFixed(2)}" height="${H}" data-tip="${day(at[0].p.d)}: ${at.map(o=>`${lines.length>1?o.s.name+' ':''}${o.p.v.toLocaleString('en-AU')}`).join(', ')}${unit&&!/^out of/.test(unit)?' '+unit:''}"/>`;}).join('');
+    return `<rect class="hit" x="${(L+k*step).toFixed(1)}" y="${T-4}" width="${step.toFixed(2)}" height="${B-T+4}" data-tip="${day(at[0].p.d)}: ${at.map(o=>`${lines.length>1?o.s.name+' ':''}${o.p.v.toLocaleString('en-AU')}`).join(', ')}${unit&&!/^out of/.test(unit)?' '+unit:''}${tgOn&&lines.length===1?(met(at[0].p.v)?' (on target)':' (off target)'):''}"/>`;}).join('');
+  const nt=Math.min(5,n), xt=Array.from({length:nt},(_,i)=>nt===1?0:Math.round(i*(n-1)/(nt-1)));
+  const xlab=[...new Set(xt)].map((k,i,a)=>`<text class="xl" x="${x(k).toFixed(1)}" y="${H-7}" text-anchor="${i===0?'start':i===a.length-1?'end':'middle'}">${dshort(k)}</text>`).join('');
   return `<figure class="trend daily"><figcaption><b>${title}${unit?` (${unit})`:''}</b></figcaption>
-    <div class="legend">${lines.map(s=>`<span>${lines.length>1?`<i class="s${s.i}"></i>`:''}${s.name}: average <b>${avg(s).toLocaleString('en-AU')}</b></span>`).join('')}</div>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}, daily">${[lo,(lo+hi)/2,hi].map(v=>`<line class="grid" x1="${L-2}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-7}" y="${y(v)+4}" text-anchor="end">${num(v)}</text>`).join('')}${marks}${hits}</svg>
-    <div class="axis"><span>${day(from)}</span><span>${day(to)}</span></div></figure>`;
+    <div class="legend">${lines.map(s=>`<span>${lines.length>1?`<i class="s${s.i}"></i>`:''}${s.name}: average <b>${avg(s).toLocaleString('en-AU')}</b>${lines.length===1?`, latest <b>${last(s).v.toLocaleString('en-AU')}</b>`:''}</span>`).join('')}${tgOn?`<span><i class="tkey${tg.dir==='band'?' band':''}"></i>${esc(tg.label)}${bar?'; paler bars are under target':''}</span>`:''}</div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}, daily${tgOn?'. '+esc(tg.label):''}">${ticks.map(v=>`<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${L-7}" y="${(y(v)+4).toFixed(1)}" text-anchor="end">${num(v)}</text>`).join('')}${under}${marks}${tline}${xlab}${hits}</svg></figure>`;
 }
 function openGarminTrends(){
   const d=$('#garminDlg'), to=todayStr(), oldest=gDays.length?gDays[gDays.length-1].local_date:to;
