@@ -203,7 +203,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.24 · OneDrive for calendar and backups';
+const VERSION='2026-12-01 · exercise tool v1.25 · simpler OneDrive status';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -396,7 +396,6 @@ async function doSync(){
   if(!loaded||!user) return;     // never write the feed from a list that has not been read from the database
   if(await storePass().catch(storeFailed)) redrawFiles();     // Supabase first: it does not need the Microsoft sign-in
   if(!msalAccount){renderPills();return;}
-  odState='syncing';renderPills();
   const changed=await odPass();
   const feed=calendarFeed(), path=ONEDRIVE_FOLDER+'/exercise-calendar.json';
   const old=await odGetText(path); let same=false;
@@ -433,7 +432,7 @@ async function initOneDrive(){
     else if(hint){
       odState='signedout';
       try{const r=await app.ssoSilent({scopes:GRAPH_SCOPES,loginHint:hint.u});msalAccount=r.account;odState='ok';}
-      catch(e){console.warn(e);}   // never sent to Microsoft unasked: the OneDrive button shows "Reconnect OneDrive"
+      catch(e){console.warn(e);}   // never sent to Microsoft unasked: the OneDrive button shows "not signed in"
     } else odState='off';
   }catch(e){console.error(e);odState='error';odError=e.message;}
   renderPills(); syncOneDrive();
@@ -442,19 +441,17 @@ async function initOneDrive(){
 /* ---------- rendering ---------- */
 function renderPills(){
   const od=$('#odPill'); if(!od) return;
-  const unsaved=fileHolders().flatMap(h=>h.files).filter(f=>!f.sb&&!f.uploaded).length, fallback=sbf.state==='missing';
-  const waits=n=>n?` (${n} file${n>1?'s':''} waiting)`:'', waiting=fallback?unsaved:0, w=waits(waiting);
-  let cls='warn',tx,title='';
-  if(!clientId()){tx='Set up OneDrive'+w;}
-  else if(odState==='ok'&&msalAccount){cls=waiting?'warn':'ok';tx='OneDrive up to date';if(waiting)tx='OneDrive'+w;}
-  else if(odState==='syncing'){tx='Saving to OneDrive…';}
+  const unsaved=fileHolders().flatMap(h=>h.files).filter(f=>!f.sb&&!f.uploaded).length;
+  const waits=n=>n?` (${n} file${n>1?'s':''} waiting)`:'';
+  /* the OneDrive button says only whether you are signed in; a failed save is the one exception */
+  let cls='warn',tx='OneDrive not signed in',title='Tap to sign in. Needed for the Home Calendar and backups.';
+  if(!clientId()){tx='Set up OneDrive';title='';}
   else if(odState==='error'){cls='bad';tx='OneDrive problem – tap';title=odError;}
-  else tx=(lsGet(LS.hint)?'Reconnect OneDrive':'Sign in to OneDrive')+w;
+  else if(odReady()&&odState!=='off'){cls='ok';tx='OneDrive signed in';title='Tap to update the Home Calendar now.';}
   od.className='pill '+cls; od.innerHTML=`<i></i>${esc(tx)}`; od.title=title;
   const db=$('#dbPill');
-  const dbWaiting=fallback?0:unsaved;
-  db.className='pill '+(loadError?'bad':loaded&&!dbWaiting?'ok':'warn');
-  db.innerHTML=`<i></i>${loadError?'Database problem – tap':loaded?'Database connected'+waits(dbWaiting):'Connecting…'}`;
+  db.className='pill '+(loadError?'bad':loaded&&!unsaved?'ok':'warn');
+  db.innerHTML=`<i></i>${loadError?'Database problem – tap':loaded?'Database connected'+waits(unsaved):'Connecting…'}`;
   drawOdBox();
 }
 function periodRange(){
@@ -992,7 +989,7 @@ document.addEventListener('click',async e=>{
     case 'closeView':$('#viewDlg').close();break;
     case 'editView':{const id=$('#viewDlg').dataset.id;$('#viewDlg').close();openEditor(id);break;}
     case 'setBtn':case 'dbPill':openSettings();break;
-    case 'odPill':if(!clientId()||odState==='error') openSettings(); else if(msalAccount&&odState!=='signedout') syncOneDrive(); else msSignIn();break;
+    case 'odPill':if(!clientId()||odState==='error') openSettings(); else if(odReady()) syncOneDrive().then(()=>{if(odState==='ok') toast('Home Calendar file is up to date.');}); else msSignIn();break;
     case 'reload':await loadRows();await loadHealth();await loadGarmin();syncOneDrive();openSettings();break;
     case 'sbOut':$('#setDlg').close();await sb.auth.signOut({scope:'local'});break;
     case 'sbForget':lsSet(LS.sb,null);lsSet(LS.auth,null);lsSet(LS.cache,null);location.reload();break;
