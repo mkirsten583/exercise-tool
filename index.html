@@ -203,7 +203,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-01 · exercise tool v1.25 · simpler OneDrive status';
+const VERSION='2026-12-01 · exercise tool v1.26 · top buttons in Help';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -2111,6 +2111,14 @@ document.addEventListener('input',e=>{if(tpDraft&&e.target.closest('#progDlg')&&
 /* ---------- help: what every abbreviation and measure means ---------- */
 /* [short form, what it stands for, explanation] */
 const HELP=[
+['buttons','Top buttons',[
+ ['OneDrive signed in','Green','You are signed in to Microsoft. Tap to update the Home Calendar file; a message confirms it.'],
+ ['OneDrive not signed in','Amber','Tap to sign in. OneDrive is needed only for the Home Calendar and for backing up or restoring.'],
+ ['OneDrive problem – tap','Red','Saving to OneDrive failed, so the Home Calendar may be out of date. Tapping opens Settings. It clears after a later save succeeds.'],
+ ['When the OneDrive button changes','','If your sign-in lapses while the page is open, the button changes only when the tool next contacts OneDrive.'],
+ ['Database connected','Green','Your exercises have loaded from the database. Tapping the button opens Settings.'],
+ ['Files waiting','Amber','A number of files not yet saved, shown on the database button. They stay on this device and are saved at a later sync, so do not clear the browser’s data first.'],
+ ['Connecting…, Database problem – tap','Amber, red','Still loading, or the database could not be read. Tapping opens Settings.']]],
 ['power','Cycling power',[
  ['Date','','The day of the ride.'],
  ['Title','','The name you gave the exercise. It is blank if you gave none, and hidden in the report table on a narrow screen.'],
