@@ -205,7 +205,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-09 · exercise tool v1.28 · Garmin 14-day steps and distance';
+const VERSION='2026-12-09 · exercise tool v1.29 · Garmin distance from steps';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -3557,13 +3557,13 @@ async function gCopy(text,done){
 }
 
 /* ----- last 14 days: steps and distance, shown under the metric tiles ----- */
+const STRIDE_M=0.8;   // metres per step, for estimating distance from steps
 function recentCharts(){
   const to=todayStr(), from=addDays(to,-13), days=gDays.filter(r=>r.local_date>=from&&r.local_date<=to);
-  const m={}; for(const r of rows){const a=r.data; if(a.distance>0&&a.date>=from&&a.date<=to) m[a.date]=(m[a.date]||0)+a.distance;}
-  const km=Object.entries(m).map(([d,v])=>({local_date:d,data:{km:Math.round(v/10)/100}}));
-  const steps=dailyChart(['Steps','',[['steps','Steps']],'bar'],days,from,to), dist=dailyChart(['Distance','km',[['km','Distance']],'bar'],km,from,to);
+  const km=days.filter(r=>r.data.steps!=null).map(r=>({local_date:r.local_date,data:{km:Math.round(r.data.steps*STRIDE_M/10)/100}}));
+  const steps=dailyChart(['Steps','',[['steps','Steps']],'bar'],days,from,to), dist=dailyChart(['Distance, estimated from steps','km',[['km','Distance']],'bar'],km,from,to);
   if(!steps&&!dist) return '';
-  return `<div class="recent"><h3>Last 14 days</h3>${steps}${dist}${dist?'<p class="muted">Distance adds up the exercises logged each day (walks, runs, rides, rows). Days with none show no bar.</p>':''}</div>`;
+  return `<div class="recent"><h3>Last 14 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}</div>`;
 }
 /* ----- daily trends ----- */
 /* the target drawn on a chart: a band for sleep, a dashed line for the others; null when none is set */
