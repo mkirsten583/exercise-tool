@@ -103,6 +103,7 @@ figure.zones,figure.power{margin:0 0 12px}.zones figcaption,.power figcaption{di
 #helpList h3{margin:14px 0 4px;font-size:15px}#helpList dl{margin:0}#helpList dt{font-weight:700;border-top:1px solid var(--line);padding-top:7px}#helpList dt span{font-weight:400;color:var(--muted);margin-left:6px}#helpList dd{margin:2px 0 8px;font-size:13.5px}.helpkey{font-size:12.5px}
 #health h2{margin:0}.hhead{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px}#health p{margin:4px 0 8px}
 .hrow{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:9px 2px}.hrow:hover{background:var(--hover)}
+.trim{margin:10px 0 4px}.trim .dur input{width:64px}.trim .dur{flex-wrap:wrap}
 .recent{margin:14px 0 4px}.recent h3{font-size:14px;margin:0 0 6px}.recent .muted{font-size:12px;margin:0 0 6px}
 .trend{margin:0 0 14px}.trend svg{width:100%;height:auto;display:block}.trend text{fill:var(--muted);font-size:11px}.trend .grid{stroke:var(--line);stroke-width:1}
 .trend polyline{fill:none;stroke-width:2}.trend polyline.s0{stroke:var(--data)}.trend polyline.s1{stroke:var(--s1)}.trend circle{stroke:var(--surface);stroke-width:2}.trend circle.s0{fill:var(--data)}.trend circle.s1{fill:var(--s1)}.trend circle.hit{fill:transparent;stroke:none}
@@ -205,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-09 · exercise tool v1.29 · Garmin distance from steps';
+const VERSION='2026-12-10 · exercise tool v1.30 · Trim end';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -569,12 +570,39 @@ function drawEditor(){
       ${a.type!=='weights'?numField('ascent','Climb (m)',a.ascent):''}
       ${a.type==='ride'||a.type==='row'?numField('avgPower','Average power (W)',a.avgPower):''}
     </div>
+    ${trimHtml(a)}
     ${a.type==='weights'||(a.sets&&a.sets.length)?`<div class="lab">Exercises</div><div id="sets">${(a.sets||[]).map((s,i)=>`<div class="setrow" data-i="${i}"><input data-s="name" value="${esc(s.name)}" placeholder="Exercise" aria-label="Exercise"><input data-s="sets" type="number" min="0" value="${s.sets||''}" placeholder="Sets" aria-label="Sets"><input data-s="reps" type="number" min="0" value="${s.reps||''}" placeholder="Reps" aria-label="Reps"><input data-s="weight" type="number" min="0" step="any" value="${s.weight||''}" placeholder="kg" aria-label="Weight in kg"><button type="button" class="x" data-delset="${i}" aria-label="Remove">×</button></div>`).join('')}</div><button type="button" class="btn" id="addSet">+ Exercise</button>`:''}
     <label class="f wide"><span>Notes</span><textarea id="f_notes" rows="3">${esc(a.notes||'')}</textarea></label>
     ${files.length?`<div class="lab">Attached</div><div class="atts">${files.map(f=>`<div class="att">${f.thumb?`<img src="${f.thumb}" alt="">`:icon(f.kind==='photo'?'image':'clip')}<span>${esc(f.name)}</span><button type="button" class="x" data-delfile="${f.id}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('')}</div>`:''}
   </div>
   <div class="dfoot">${ed.isNew?'':'<button type="button" class="btn danger" id="delAct">Delete</button>'}<span class="sp"></span><button type="button" class="btn" id="cancelEd">Cancel</button>${ed.detail?'<button type="submit" class="btn" id="saveAsk">Save and ask AI</button>':''}<button type="submit" class="btn primary" id="saveEd">Save</button></div></form>`;
   mountMaps();
+}
+/* Trim the end: for a recording left running after the exercise finished. Re-reads the stored FIT file up to the time given. */
+function trimHtml(a){
+  const f=(a.files||[]).find(f=>f.kind==='fit'); if(!f||a.type==='weights') return '';
+  return `<div class="trim"><div class="lab">Trim the end</div>
+    <p class="muted">Use this if the recording was left running after you finished. Enter how much exercise time to keep: the figures, graphs, zones and map are worked out again from that part of the file only. The file itself is not changed, and you can restore the full length.</p>
+    <div class="dur"><input id="trim_h" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hours to keep">h<input id="trim_m" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Minutes to keep">m<input id="trim_s" type="number" min="0" max="59" inputmode="numeric" placeholder="0" aria-label="Seconds to keep">s <button type="button" class="btn" data-trim="1">Trim</button>${a.trimmed?'<button type="button" class="btn" data-untrim="1">Restore full length</button>':''}</div>
+    ${a.trimmed?`<p class="muted">Trimmed to ${hms(a.trimmed)}. Calories are scaled by time from the whole file, so check the Calories box.</p>`:''}</div>`;
+}
+const TRIM_KEYS=['duration','distance','calories','avgHr','maxHr','avgPower','maxPower','avgCadence','maxCadence','ascent','maxSpeed','np'];
+async function trimExercise(restore){
+  readEditor();
+  const a=ed.a, f=(a.files||[]).find(f=>f.kind==='fit'); if(!f) return;
+  const secs=restore?0:(+($('#trim_h')?.value)||0)*3600+(+($('#trim_m')?.value)||0)*60+(+($('#trim_s')?.value)||0);
+  if(!restore&&secs<60){toast('Enter the time to keep, at least one minute.');return;}
+  const btns=$$('[data-trim],[data-untrim]'); btns.forEach(b=>b.disabled=true);
+  try{
+    const buf=await (ed.pending.get(f.id)||await fileBlob(f)).arrayBuffer(), all=parseFit(buf,secs);
+    const hit=all.find(x=>near(x.activity.fitStart,a.fitStart))||(all.length===1?all[0]:null);
+    if(!hit) throw new Error('The FIT file does not match this exercise.');
+    if(!restore&&!hit.activity.trimmed) throw new Error('That is not shorter than the exercise ('+hms(hit.activity.duration||0)+').');
+    for(const k of TRIM_KEYS){const v=hit.activity[k]; if(v===null||v===undefined) delete a[k]; else a[k]=v;}
+    if(hit.activity.trimmed) a.trimmed=hit.activity.trimmed; else delete a.trimmed;
+    ed.detail=hit.detail; ed.dirty=true; drawEditor();
+    toast(restore?'Full length restored. Check the figures, then Save.':'Trimmed to '+hms(a.duration||0)+'. Check the figures, then Save.');
+  }catch(e){btns.forEach(b=>b.disabled=false);toast(e.message||'Could not read the FIT file.');}
 }
 function readEditor(){
   const a=ed.a, v=id=>{const e=$('#f_'+id);return e?e.value.trim():null;};
@@ -587,7 +615,7 @@ function readEditor(){
 const filePath=(a,f,folder)=>`${ONEDRIVE_FOLDER}/${folder}/${a.date} ${f.id} ${f.name.replace(/[\\/:*?"<>|#%]+/g,'-').slice(-80)}`;
 function applyFit(parsed,file){
   const p=parsed.activity, a=ed.a, same=near(a.fitStart,p.fitStart);
-  delete a.np; delete a.fitFtp;
+  delete a.np; delete a.fitFtp; delete a.trimmed;
   for(const [k,val] of Object.entries(p)){ if(k==='type'&&!val) continue; if(val!==null&&val!==undefined) a[k]=val; }
   ed.detail=parsed.detail; if(!same) delete a.ai;
   for(const f of (a.files||[]).filter(f=>f.kind==='fit')) removeFile(f.id);
@@ -958,6 +986,8 @@ document.addEventListener('click',async e=>{
   if(d.period){period=d.period;return render();}
   if(t.classList.contains('card')) return openView(d.id);
   if(d.etype){readEditor();ed.a.type=d.etype;return drawEditor();}
+  if(d.trim!==undefined) return trimExercise(false);
+  if(d.untrim!==undefined) return trimExercise(true);
   if(d.delset!==undefined){readEditor();ed.a.sets.splice(+d.delset,1);return drawEditor();}
   if(d.savemax!==undefined) return saveMaxHr(t);
   if(d.saveftp!==undefined) return saveFtp(t);
@@ -1108,7 +1138,8 @@ function bucketSeries(recs,startTs,max=300){
   for(const k of Object.keys(keys)) if(s[k].every(v=>v===null||v===0)&&k!=='al') delete s[k]; else if(s[k].every(v=>v===null)) delete s[k];
   return s;
 }
-function parseFit(buf){
+/* trim: keep only the first N seconds of exercise time (pauses do not count), for a recording that was left running */
+function parseFit(buf,trim){
   const m=fitMessages(buf);
   const records=m[20].filter(r=>r[253]!==undefined);
   const fileId=m[0][0]||{};
@@ -1123,7 +1154,12 @@ function parseFit(buf){
     const start=s[2]??(records[0]&&records[0][253])??fileId[4];
     if(start===undefined) throw new Error('The FIT file has no start time.');
     const endTs=s[7]!==undefined?start+s[7]/1000:s[253]??Infinity;
-    const recs=sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records;
+    let recs=sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records;
+    /* exercise time reached at each record: gaps over 30 s are pauses, as in the zone times */
+    const gapAt=i=>{const nx=recs[i+1];const dt=nx?nx[253]-recs[i][253]:1;return dt>=0&&dt<=30?dt:0;};
+    let full=0; for(let i=0;i<recs.length;i++) full+=gapAt(i);
+    const cut=trim>0&&trim<full-1?Math.round(trim):0;
+    if(cut){let act=0,end=recs.length;for(let i=0;i<recs.length;i++){if(act>=cut){end=i;break;}act+=gapAt(i);}recs=recs.slice(0,end);}
     const d=new Date((start+FIT_EPOCH)*1000);
     const num=(v,scale=1)=>v===undefined?null:Math.round(v/scale*10)/10;
     const nz=v=>v?v:null;
@@ -1138,6 +1174,28 @@ function parseFit(buf){
       avgCadence:nz(s[18]??null), maxCadence:nz(s[19]??null),
       ascent:s[22]??null, maxSpeed:maxSp?Math.round(maxSp)/1000:null,
     };
+    if(cut&&recs.length){
+      const last=recs[recs.length-1], first=recs.find(r=>r[5]!==undefined);
+      let act=0,hrT=0,hrN=0,pwT=0,pwN=0,cdT=0,cdN=0; const mx={hr:0,pw:0,cd:0,sp:0};
+      recs.forEach((r,i)=>{const dt=gapAt(i)||0;act+=dt;
+        if(r[3]){hrT+=r[3]*dt;hrN+=dt;mx.hr=Math.max(mx.hr,r[3]);}
+        if(r[7]!==undefined){pwT+=r[7]*dt;pwN+=dt;mx.pw=Math.max(mx.pw,r[7]);}
+        if(r[4]){cdT+=r[4]*dt;cdN+=dt;mx.cd=Math.max(mx.cd,r[4]);}
+        const sp=r[73]!==undefined?r[73]/1000:r[6]!==undefined?r[6]/1000:undefined; if(sp>mx.sp)mx.sp=sp;});
+      const climb=rs=>{let ref=null,up=0;for(const r of rs){const al=r[78]!==undefined?r[78]/5-500:r[2]!==undefined?r[2]/5-500:undefined;if(al===undefined)continue;if(ref===null)ref=al;else if(al>ref+3){up+=al-ref;ref=al;}else if(al<ref-3)ref=al;}return up;};
+      const fullClimb=climb(sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records);
+      a.trimmed=cut; a.duration=Math.round(act)||null;
+      const gps=rs=>{let d=0,p=null;for(const r of rs){if(r[0]===undefined||r[1]===undefined||!(r[0]||r[1]))continue;if(p){const la=(r[0]-p[0])*180/2147483648,lo=((r[1]-p[1])*180/2147483648)*Math.cos(r[0]*Math.PI/2147483648);d+=Math.hypot(la,lo)*111195;}p=[r[0],r[1]];}return d;};
+      const allRecs=sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records;
+      if(last[5]!==undefined&&first) a.distance=nz(Math.round((last[5]-first[5])/10)/10);
+      else if(s[9]!==undefined){const g1=gps(allRecs),g2=gps(recs);a.distance=nz(Math.round((g1>0?s[9]/100*g2/g1:s[9]/100*act/full)*10)/10);}
+      if(s[11]) a.calories=Math.round(s[11]*act/full);
+      a.avgHr=hrN?Math.round(hrT/hrN):null; a.maxHr=mx.hr||null;
+      a.avgPower=pwN?Math.round(pwT/pwN):null; a.maxPower=pwN?mx.pw:null;
+      a.avgCadence=cdN?Math.round(cdT/cdN):null; a.maxCadence=cdN?mx.cd:null;
+      a.ascent=s[22]!=null&&fullClimb>0?Math.round(s[22]*climb(recs)/fullClimb):s[22]!=null?0:null;
+      a.maxSpeed=mx.sp?Math.round(mx.sp*1000)/1000:null;
+    }
     const sets=[];
     for(const x of m[225]){
       if(x[5]!==1) continue;
@@ -1163,9 +1221,10 @@ function parseFit(buf){
       detail.pwSecs=pwSecs;
       let sum=0,quad=0,n=0;
       watts.forEach((w,i)=>{sum+=w;if(i>=30)sum-=watts[i-30];if(i>=29){quad+=(sum/30)**4;n++;}});
-      const np=s[34]||(n?Math.round((quad/n)**0.25):0);
+      const np=(cut?0:s[34])||(n?Math.round((quad/n)**0.25):0);
       if(np) a.np=np;
       if(s[45]) a.fitFtp=s[45];
+    } else if(cut){ delete a.np;
     }
     return {activity:a,detail:(detail.series||detail.route)?detail:null};
   });
@@ -1736,7 +1795,7 @@ async function refit(btn){
   const id=$('#viewDlg').dataset.id, r=rowById(id), f=r&&(r.data.files||[]).find(x=>x.kind==='fit'); if(!f) return;
   btn.disabled=true;
   try{
-    const buf=await (await fileBlob(f)).arrayBuffer(), all=parseFit(buf);
+    const buf=await (await fileBlob(f)).arrayBuffer(), all=parseFit(buf,r.data.trimmed);
     const hit=all.find(x=>near(x.activity.fitStart,r.data.fitStart))||(all.length===1&&!r.data.fitStart?all[0]:null);
     if(!hit||!hit.detail) throw new Error('The FIT file does not match this ride.');
     if(!hit.detail.pwSecs) throw new Error('That FIT file holds no power readings.');
@@ -2140,6 +2199,7 @@ const HELP=[
  ['HRV','Heart rate variability','The variation in time between beats, in milliseconds, measured overnight. Compare it with your own usual range rather than other people’s.']]],
 ['units','Speed, distance and other units',[
  ['km, m','Kilometres, metres','Distance and climbing.'],
+ ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim. The duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from the file up to that time (calories are scaled by time, so check them). Press Save to keep it. Restore full length undoes it. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
  ['km/h','Kilometres per hour','Speed.'],
  ['/km, /500 m','Pace and split','Time taken per kilometre (walking and running) or per 500 metres (rowing).'],
  ['rpm','Revolutions per minute','Cadence: how fast you pedal, step or stroke, as recorded by your device.'],
