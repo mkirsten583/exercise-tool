@@ -103,7 +103,7 @@ figure.zones,figure.power{margin:0 0 12px}.zones figcaption,.power figcaption{di
 #helpList h3{margin:14px 0 4px;font-size:15px}#helpList dl{margin:0}#helpList dt{font-weight:700;border-top:1px solid var(--line);padding-top:7px}#helpList dt span{font-weight:400;color:var(--muted);margin-left:6px}#helpList dd{margin:2px 0 8px;font-size:13.5px}.helpkey{font-size:12.5px}
 #health h2{margin:0}.hhead{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px}#health p{margin:4px 0 8px}
 .hrow{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:9px 2px}.hrow:hover{background:var(--hover)}
-.trim{margin:10px 0 4px}.trim .dur input{width:64px}.trim .dur{flex-wrap:wrap}
+.mappick{margin:6px 12px;font-size:.9rem}.trim{margin:10px 0 4px}.trim .dur input{width:64px}.trim .dur{flex-wrap:wrap}
 .recent{margin:14px 0 4px}.recent h3{font-size:14px;margin:0 0 6px}.recent .muted{font-size:12px;margin:0 0 6px}
 .trend{margin:0 0 14px}.trend svg{width:100%;height:auto;display:block}.trend text{fill:var(--muted);font-size:11px}.trend .grid{stroke:var(--line);stroke-width:1}
 .trend polyline{fill:none;stroke-width:2}.trend polyline.s0{stroke:var(--data)}.trend polyline.s1{stroke:var(--s1)}.trend circle{stroke:var(--surface);stroke-width:2}.trend circle.s0{fill:var(--data)}.trend circle.s1{fill:var(--s1)}.trend circle.hit{fill:transparent;stroke:none}
@@ -206,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.31 · Trim deletes the rest';
+const VERSION='2026-12-10 · exercise tool v1.32 · Trim by picking a point on the map';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -584,7 +584,7 @@ function trimHtml(a){
   const f=(a.files||[]).find(f=>f.kind==='fit'); if(!f||a.type==='weights') return '';
   return `<div class="trim"><div class="lab">Trim the end</div>
     <p class="muted">Use this if the recording was left running after you finished. Enter how much exercise time to keep. Everything after it is <b>deleted</b>: the figures, map, graphs and zones are worked out again from what is kept, and when you press Save the stored FIT file is replaced by a shortened one with the rest of the GPS, speed and heart rate removed. Until you save, <b>Restore full length</b> undoes it. Copies already in the Backup folder keep the original.</p>
-    <div class="dur"><input id="trim_h" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hours to keep">h<input id="trim_m" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Minutes to keep">m<input id="trim_s" type="number" min="0" max="59" inputmode="numeric" placeholder="0" aria-label="Seconds to keep">s <button type="button" class="btn" data-trim="1">Trim</button>${ed&&ed.trimOrig?'<button type="button" class="btn" data-untrim="1">Restore full length</button>':''}</div>
+    <div class="dur"><input id="trim_h" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hours to keep">h<input id="trim_m" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Minutes to keep">m<input id="trim_s" type="number" min="0" max="59" inputmode="numeric" placeholder="0" aria-label="Seconds to keep">s <button type="button" class="btn" data-trim="1">Trim</button>${a.virtual?'':'<button type="button" class="btn" data-trimmap="1">Pick on the map</button>'}${ed&&ed.trimOrig?'<button type="button" class="btn" data-untrim="1">Restore full length</button>':''}</div>
     ${a.trimmed?`<p class="muted">${ed&&ed.trimOrig?'Trimmed to':'This exercise was trimmed to'} ${hms(a.trimmed)}${ed&&ed.trimOrig?'; not saved yet':''}. Calories were scaled by time from the whole file, so check the Calories box.</p>`:''}</div>`;
 }
 const TRIM_KEYS=['duration','distance','calories','avgHr','maxHr','avgPower','maxPower','avgCadence','maxCadence','ascent','maxSpeed','np'];
@@ -625,6 +625,37 @@ async function trimExercise(restore){
     ed.detail=hit.detail; ed.dirty=true; drawEditor();
     toast(restore?'Full length restored. Check the figures, then Save.':'Trimmed to '+hms(a.duration||0)+'. Check the figures, then Save to delete the rest.');
   }catch(e){btns.forEach(b=>b.disabled=false);toast(e.message||'Could not read the FIT file.');}
+}
+/* choose where to cut by tapping the route: the nearest point of the original recording sets the time to keep */
+async function pickTrimOnMap(){
+  readEditor();
+  const cur=(ed.a.files||[]).find(f=>f.kind==='fit'); if(!cur) return;
+  const btn=$('[data-trimmap]'); if(btn) btn.disabled=true;
+  try{
+    const blob=ed.trimOrig?ed.trimOrig.blob:(ed.pending.get(cur.id)||await fileBlob(cur));
+    const {pts,total}=fitTrack(await blob.arrayBuffer());
+    if(pts.length<2) throw new Error('This recording has no GPS route to pick from.');
+    const L=await loadLeaflet().catch(()=>{throw new Error('The map could not be loaded.');});
+    const d=$('#mapDlg'); let pick=null;
+    d.innerHTML='<div class="mapbox big" style="height:calc(100dvh - 160px)"></div><p class="mappick" role="status">Tap the route where the exercise should end. Everything after that point is deleted when you save.</p><div class="dfoot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="pickGo" disabled>Trim here</button></div>';
+    d.onclose=()=>{d.innerHTML='';dropOldMaps();};
+    d.showModal();
+    const {map}=drawMap(L,$('.mapbox',d),pts.map(p=>[p[0],p[1]]),true);
+    let mark=null; const msg=$('.mappick',d), go=$('#pickGo',d);
+    map.on('click',e=>{
+      const c=map.latLngToContainerPoint(e.latlng); let best=0,bd=Infinity;
+      for(let i=0;i<pts.length;i++){const q=map.latLngToContainerPoint([pts[i][0],pts[i][1]]),dd=(q.x-c.x)**2+(q.y-c.y)**2;if(dd<bd){bd=dd;best=i;}}
+      pick=pts[best]; if(mark) mark.remove();
+      mark=L.circleMarker([pick[0],pick[1]],{radius:9,color:'#fff',weight:3,fillColor:'#7c3aed',fillOpacity:1,interactive:false}).addTo(map);
+      msg.textContent=`Keep the first ${hms(Math.round(pick[2]))} of ${hms(Math.round(total))}. Everything after the purple dot is deleted when you save.`; go.disabled=false;
+    });
+    go.onclick=()=>{
+      const secs=Math.round(pick[2])+1; d.close();
+      $('#trim_h').value=Math.floor(secs/3600); $('#trim_m').value=Math.floor(secs%3600/60); $('#trim_s').value=secs%60;
+      trimExercise(false);
+    };
+  }catch(e){toast(e.message||'Could not read the FIT file.');}
+  if(btn) btn.disabled=false;
 }
 function readEditor(){
   const a=ed.a, v=id=>{const e=$('#f_'+id);return e?e.value.trim():null;};
@@ -1009,6 +1040,7 @@ document.addEventListener('click',async e=>{
   if(t.classList.contains('card')) return openView(d.id);
   if(d.etype){readEditor();ed.a.type=d.etype;return drawEditor();}
   if(d.trim!==undefined) return trimExercise(false);
+  if(d.trimmap!==undefined) return pickTrimOnMap();
   if(d.untrim!==undefined) return trimExercise(true);
   if(d.delset!==undefined){readEditor();ed.a.sets.splice(+d.delset,1);return drawEditor();}
   if(d.savemax!==undefined) return saveMaxHr(t);
@@ -1326,6 +1358,18 @@ function trimFitFile(buf,cutTs,v){
   if(hs===14) new DataView(out.buffer).setUint16(12,fitCrc(out,0,12),true);
   new DataView(out.buffer).setUint16(hs+body,fitCrc(out,0,hs+body),true);
   return out;
+}
+
+/* the GPS points of a recording with the exercise time reached at each (gaps over 30 s are pauses), for picking a trim point on the map */
+function fitTrack(buf){
+  const m=fitMessages(buf), records=m[20].filter(r=>r[253]!==undefined);
+  let recs=records; const ss=m[18];
+  if(ss.length>1){const st=ss[0][2]??records[0][253], en=ss[0][7]!==undefined?st+ss[0][7]/1000:Infinity; recs=records.filter(r=>r[253]>=st&&r[253]<=en+1);}
+  let act=0; const pts=[];
+  recs.forEach((r,i)=>{const nx=recs[i+1], dt=nx?nx[253]-r[253]:1;
+    if(r[0]!==undefined&&r[1]!==undefined&&(r[0]||r[1])) pts.push([r[0]*180/2147483648,r[1]*180/2147483648,act]);
+    act+=dt>=0&&dt<=30?dt:0;});
+  return {pts,total:act};
 }
 
 /* ---------- satellite map of a real (GPS) route ---------- */
@@ -2277,7 +2321,7 @@ const HELP=[
  ['HRV','Heart rate variability','The variation in time between beats, in milliseconds, measured overnight. Compare it with your own usual range rather than other people’s.']]],
 ['units','Speed, distance and other units',[
  ['km, m','Kilometres, metres','Distance and climbing.'],
- ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim. The rest is deleted: the duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from what is kept (calories are scaled by time, so check them), and when you press Save the stored FIT file is replaced by a shortened one, so the GPS, speed and heart rate after that point are gone. Restore full length works only until you save. Copies already in the Backup folder keep the original. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
+ ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim, or press Pick on the map, tap the route where it should end and press Trim here (the time is worked out from the point you tap; always from the original recording). The rest is deleted: the duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from what is kept (calories are scaled by time, so check them), and when you press Save the stored FIT file is replaced by a shortened one, so the GPS, speed and heart rate after that point are gone. Restore full length works only until you save. Copies already in the Backup folder keep the original. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
  ['km/h','Kilometres per hour','Speed.'],
  ['/km, /500 m','Pace and split','Time taken per kilometre (walking and running) or per 500 metres (rowing).'],
  ['rpm','Revolutions per minute','Cadence: how fast you pedal, step or stroke, as recorded by your device.'],
