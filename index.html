@@ -206,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.30 · Trim end';
+const VERSION='2026-12-10 · exercise tool v1.31 · Trim deletes the rest';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -578,30 +578,52 @@ function drawEditor(){
   <div class="dfoot">${ed.isNew?'':'<button type="button" class="btn danger" id="delAct">Delete</button>'}<span class="sp"></span><button type="button" class="btn" id="cancelEd">Cancel</button>${ed.detail?'<button type="submit" class="btn" id="saveAsk">Save and ask AI</button>':''}<button type="submit" class="btn primary" id="saveEd">Save</button></div></form>`;
   mountMaps();
 }
-/* Trim the end: for a recording left running after the exercise finished. Re-reads the stored FIT file up to the time given. */
+/* Trim the end: for a recording left running after the exercise finished. The stored FIT file is rewritten without the cut part, so
+   its GPS, speed, heart rate and the rest are gone for good once the exercise is saved. */
 function trimHtml(a){
   const f=(a.files||[]).find(f=>f.kind==='fit'); if(!f||a.type==='weights') return '';
   return `<div class="trim"><div class="lab">Trim the end</div>
-    <p class="muted">Use this if the recording was left running after you finished. Enter how much exercise time to keep: the figures, graphs, zones and map are worked out again from that part of the file only. The file itself is not changed, and you can restore the full length.</p>
-    <div class="dur"><input id="trim_h" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hours to keep">h<input id="trim_m" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Minutes to keep">m<input id="trim_s" type="number" min="0" max="59" inputmode="numeric" placeholder="0" aria-label="Seconds to keep">s <button type="button" class="btn" data-trim="1">Trim</button>${a.trimmed?'<button type="button" class="btn" data-untrim="1">Restore full length</button>':''}</div>
-    ${a.trimmed?`<p class="muted">Trimmed to ${hms(a.trimmed)}. Calories are scaled by time from the whole file, so check the Calories box.</p>`:''}</div>`;
+    <p class="muted">Use this if the recording was left running after you finished. Enter how much exercise time to keep. Everything after it is <b>deleted</b>: the figures, map, graphs and zones are worked out again from what is kept, and when you press Save the stored FIT file is replaced by a shortened one with the rest of the GPS, speed and heart rate removed. Until you save, <b>Restore full length</b> undoes it. Copies already in the Backup folder keep the original.</p>
+    <div class="dur"><input id="trim_h" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hours to keep">h<input id="trim_m" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Minutes to keep">m<input id="trim_s" type="number" min="0" max="59" inputmode="numeric" placeholder="0" aria-label="Seconds to keep">s <button type="button" class="btn" data-trim="1">Trim</button>${ed&&ed.trimOrig?'<button type="button" class="btn" data-untrim="1">Restore full length</button>':''}</div>
+    ${a.trimmed?`<p class="muted">${ed&&ed.trimOrig?'Trimmed to':'This exercise was trimmed to'} ${hms(a.trimmed)}${ed&&ed.trimOrig?'; not saved yet':''}. Calories were scaled by time from the whole file, so check the Calories box.</p>`:''}</div>`;
 }
 const TRIM_KEYS=['duration','distance','calories','avgHr','maxHr','avgPower','maxPower','avgCadence','maxCadence','ascent','maxSpeed','np'];
 async function trimExercise(restore){
   readEditor();
-  const a=ed.a, f=(a.files||[]).find(f=>f.kind==='fit'); if(!f) return;
+  const a=ed.a, cur=(a.files||[]).find(f=>f.kind==='fit'); if(!cur) return;
+  if(restore&&!ed.trimOrig) return;
   const secs=restore?0:(+($('#trim_h')?.value)||0)*3600+(+($('#trim_m')?.value)||0)*60+(+($('#trim_s')?.value)||0);
   if(!restore&&secs<60){toast('Enter the time to keep, at least one minute.');return;}
   const btns=$$('[data-trim],[data-untrim]'); btns.forEach(b=>b.disabled=true);
   try{
-    const buf=await (ed.pending.get(f.id)||await fileBlob(f)).arrayBuffer(), all=parseFit(buf,secs);
+    /* always cut from the file as it was when the editor opened, so a second trim can be longer than the first, and restoring is exact */
+    const orig=ed.trimOrig||{meta:{...cur},blob:ed.pending.get(cur.id)||await fileBlob(cur),wasPending:ed.pending.has(cur.id)};
+    const buf=await orig.blob.arrayBuffer(), all=parseFit(buf,secs);
     const hit=all.find(x=>near(x.activity.fitStart,a.fitStart))||(all.length===1?all[0]:null);
     if(!hit) throw new Error('The FIT file does not match this exercise.');
     if(!restore&&!hit.activity.trimmed) throw new Error('That is not shorter than the exercise ('+hms(hit.activity.duration||0)+').');
+    let blob=null;
+    if(!restore){
+      const A=hit.activity, bytes=trimFitFile(buf,hit.cutTs,{sec:A.duration,elapsed:A.duration,distance:A.distance,calories:A.calories,avgHr:A.avgHr,maxHr:A.maxHr,avgPower:A.avgPower,maxPower:A.maxPower,avgCadence:A.avgCadence,maxCadence:A.maxCadence,ascent:A.ascent,maxSpeed:A.maxSpeed,np:A.np});
+      /* check the shortened file reads back before anything is replaced */
+      const back=parseFit(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))[0];
+      if(!back||Math.abs((back.activity.duration||0)-A.duration)>2||(back.detail&&back.detail.series&&back.detail.series.t.slice(-1)[0]>A.duration+60)) throw new Error('The shortened file did not read back correctly, so nothing was changed.');
+      blob=new Blob([bytes],{type:'application/octet-stream'});
+    }
+    /* swap the file: the old one is dropped (or, when saved, queued for deletion) and the shortened one waits to be saved */
+    if(ed.trimOrig){ed.a.files=ed.a.files.filter(f=>f.id!==cur.id); ed.pending.delete(cur.id);}
+    else removeFile(cur.id);
+    if(restore){
+      if(orig.wasPending) ed.pending.set(orig.meta.id,orig.blob); else ed.removed=ed.removed.filter(f=>f.id!==orig.meta.id);
+      (ed.a.files=ed.a.files||[]).push(orig.meta); ed.trimOrig=null;
+    }else{
+      const meta={id:uid(),kind:'fit',name:orig.meta.name,size:blob.size,uploaded:false};
+      (ed.a.files=ed.a.files||[]).push(meta); ed.pending.set(meta.id,blob); ed.trimOrig=orig;
+    }
     for(const k of TRIM_KEYS){const v=hit.activity[k]; if(v===null||v===undefined) delete a[k]; else a[k]=v;}
     if(hit.activity.trimmed) a.trimmed=hit.activity.trimmed; else delete a.trimmed;
     ed.detail=hit.detail; ed.dirty=true; drawEditor();
-    toast(restore?'Full length restored. Check the figures, then Save.':'Trimmed to '+hms(a.duration||0)+'. Check the figures, then Save.');
+    toast(restore?'Full length restored. Check the figures, then Save.':'Trimmed to '+hms(a.duration||0)+'. Check the figures, then Save to delete the rest.');
   }catch(e){btns.forEach(b=>b.disabled=false);toast(e.message||'Could not read the FIT file.');}
 }
 function readEditor(){
@@ -615,7 +637,7 @@ function readEditor(){
 const filePath=(a,f,folder)=>`${ONEDRIVE_FOLDER}/${folder}/${a.date} ${f.id} ${f.name.replace(/[\\/:*?"<>|#%]+/g,'-').slice(-80)}`;
 function applyFit(parsed,file){
   const p=parsed.activity, a=ed.a, same=near(a.fitStart,p.fitStart);
-  delete a.np; delete a.fitFtp; delete a.trimmed;
+  delete a.np; delete a.fitFtp; delete a.trimmed; ed.trimOrig=null;
   for(const [k,val] of Object.entries(p)){ if(k==='type'&&!val) continue; if(val!==null&&val!==undefined) a[k]=val; }
   ed.detail=parsed.detail; if(!same) delete a.ai;
   for(const f of (a.files||[]).filter(f=>f.kind==='fit')) removeFile(f.id);
@@ -1226,7 +1248,7 @@ function parseFit(buf,trim){
       if(s[45]) a.fitFtp=s[45];
     } else if(cut){ delete a.np;
     }
-    return {activity:a,detail:(detail.series||detail.route)?detail:null};
+    return {activity:a,detail:(detail.series||detail.route)?detail:null,cutTs:cut&&recs.length?recs[recs.length-1][253]:undefined,sessionCount:sessions.length};
   });
 }
 /* Garmin Connect "Export Original" downloads a .zip containing the .fit */
@@ -1247,6 +1269,62 @@ async function unzipFits(buf){
     out.push({name:name.split('/').pop(),bytes});
   }
   if(!out.length) throw new Error('No .fit file was found inside that zip.');
+  return out;
+}
+
+/* ---------- writing a shortened FIT file: everything after cutTs is removed for good ---------- */
+const FIT_CRC=[0x0000,0xCC01,0xD801,0x1400,0xF001,0x3C00,0x2800,0xE401,0xA001,0x6C00,0x7800,0xB401,0x5000,0x9C01,0x8801,0x4400];
+function fitCrc(u8,from,to){let crc=0;for(let i=from;i<to;i++){const b=u8[i];let t=FIT_CRC[crc&0xF];crc=(crc>>4)&0x0FFF;crc=crc^t^FIT_CRC[b&0xF];t=FIT_CRC[crc&0xF];crc=(crc>>4)&0x0FFF;crc=crc^t^FIT_CRC[(b>>4)&0xF];}return crc;}
+/* v: the figures for the kept part: sec (exercise time), elapsed, distance (m), calories, avgHr, maxHr, avgPower, maxPower, avgCadence, maxCadence, ascent, maxSpeed (m/s), np */
+function trimFitFile(buf,cutTs,v){
+  const u8=new Uint8Array(buf), dv=new DataView(buf), hs=u8[0];
+  if((hs!==12&&hs!==14)||String.fromCharCode(...u8.slice(8,12))!=='.FIT') throw new Error('That is not a FIT file.');
+  const size=dv.getUint32(4,true), end=hs+size;
+  if(end>u8.length||u8.length>end+2) throw new Error('This FIT file holds more than one recording, so it cannot be trimmed.');
+  const parts=[], defs={}; let p=hs, lastTs=0, sessions=0;
+  const put=(num,f,bytes,start,val)=>{   // write val into the field's bytes (unsigned only), invalid when val is null
+    const b=FIT_BASE[f.base], le=f.le;
+    const x=val===null||val===undefined||!Number.isFinite(val)?null:Math.max(0,Math.round(val));
+    for(let i=0;i<f.size;i++){const sh=le?i:f.size-1-i; bytes[start+i]=x===null?(b&&b[2]===0?0:0xFF):(Math.floor(x/2**(8*sh))%256);}
+  };
+  while(p<end){
+    const st=p, h=u8[p++]; let local, tsOffset=null;
+    if(h&0x80){local=(h>>5)&3; tsOffset=h&31;}
+    else if(h&0x40){
+      local=h&15; p++; const le=u8[p++]===0; const global=dv.getUint16(p,le); p+=2; const n=u8[p++];
+      const fields=[]; for(let i=0;i<n;i++){fields.push({num:u8[p],size:u8[p+1],base:u8[p+2]&0x1F});p+=3;}
+      let dev=0; if(h&0x20){const m=u8[p++]; for(let i=0;i<m;i++){dev+=u8[p+1];p+=3;}}
+      defs[local]={global,le,fields,dev}; parts.push(u8.slice(st,p)); continue;
+    } else local=h&15;
+    const d=defs[local]; if(!d) throw new Error('This FIT file could not be read.');
+    const dataStart=p; let ts, v2={}; let off=p;
+    for(const f of d.fields){const b=FIT_BASE[f.base]; if(b&&f.size===b[0]&&(f.num===253||f.num===2||f.num===0)){const x=dv[b[1]](off,d.le); if(!(Number.isNaN(x)||x===b[2])) v2[f.num]=x;} off+=f.size;}
+    p+=d.fields.reduce((n,f)=>n+f.size,0)+d.dev;
+    if(v2[253]!==undefined) lastTs=v2[253]; else if(tsOffset!==null&&lastTs){lastTs+=(tsOffset-(lastTs&31)+32)%32;}
+    ts=v2[253]!==undefined?v2[253]:(tsOffset!==null?lastTs:undefined);
+    if((d.global===20||d.global===21)&&ts!==undefined&&ts>cutTs) continue;                 // records and events after the cut
+    if(d.global===19&&v2[2]!==undefined&&v2[2]>cutTs) continue;                           // laps that start after the cut
+    const bytes=u8.slice(st,p), base=dataStart-st;
+    if(d.global===18||d.global===34){
+      sessions+=d.global===18?1:0;
+      let o=base;
+      for(const f of d.fields){
+        const ff={...f,le:d.le}; let val;
+        if(d.global===18) val={253:cutTs,7:v.elapsed*1000,8:v.sec*1000,9:v.distance*100,11:v.calories,16:v.avgHr,17:v.maxHr,18:v.avgCadence,19:v.maxCadence,20:v.avgPower,21:v.maxPower,22:v.ascent,34:v.np,15:v.maxSpeed*1000,125:v.maxSpeed*1000}[f.num];
+        else val={253:cutTs,0:v.sec*1000}[f.num];
+        const known=d.global===18?[253,7,8,9,11,16,17,18,19,20,21,22,34,15,125]:[253,0];
+        if(known.includes(f.num)) put(f.num,ff,bytes,o,val);
+        o+=f.size;
+      }
+    }
+    parts.push(bytes);
+  }
+  if(sessions!==1) throw new Error('This FIT file holds more than one recording, so it cannot be trimmed.');
+  const body=parts.reduce((n,a)=>n+a.length,0), out=new Uint8Array(hs+body+2);
+  out.set(u8.slice(0,hs),0); let q=hs; for(const a of parts){out.set(a,q);q+=a.length;}
+  new DataView(out.buffer).setUint32(4,body,true);
+  if(hs===14) new DataView(out.buffer).setUint16(12,fitCrc(out,0,12),true);
+  new DataView(out.buffer).setUint16(hs+body,fitCrc(out,0,hs+body),true);
   return out;
 }
 
@@ -2199,7 +2277,7 @@ const HELP=[
  ['HRV','Heart rate variability','The variation in time between beats, in milliseconds, measured overnight. Compare it with your own usual range rather than other people’s.']]],
 ['units','Speed, distance and other units',[
  ['km, m','Kilometres, metres','Distance and climbing.'],
- ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim. The duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from the file up to that time (calories are scaled by time, so check them). Press Save to keep it. Restore full length undoes it. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
+ ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim. The rest is deleted: the duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from what is kept (calories are scaled by time, so check them), and when you press Save the stored FIT file is replaced by a shortened one, so the GPS, speed and heart rate after that point are gone. Restore full length works only until you save. Copies already in the Backup folder keep the original. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
  ['km/h','Kilometres per hour','Speed.'],
  ['/km, /500 m','Pace and split','Time taken per kilometre (walking and running) or per 500 metres (rowing).'],
  ['rpm','Revolutions per minute','Cadence: how fast you pedal, step or stroke, as recorded by your device.'],
