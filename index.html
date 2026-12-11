@@ -206,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.33 · Merge two exercises';
+const VERSION='2026-12-10 · exercise tool v1.34 · Daily calories estimate';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -2473,6 +2473,7 @@ const HELP=[
  ['Sleep score','','Garmin’s rating of a night’s sleep, out of 100.'],
  ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
  ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
+ ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 14-day chart. It adds your resting energy (worked out from height, weight, age and gender in Settings > Profile, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
  ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
 ['tests','Health tests',[
  ['DEXA','Dual-energy X-ray absorptiometry','A low-dose X-ray scan measuring fat, lean tissue and bone.'],
@@ -3857,7 +3858,7 @@ function renderGarmin(){
         const g=rateDaily(k,r.data[k],r.local_date); rated.push(g.status);
         return `<div class="stat tgt tk-${g.status}" data-k="${k}"><span>${label}</span><b>${esc(fmt(r.data[k]))}</b><em><i aria-hidden="true">${TMARK[g.status]}</i> ${g.word}</em><small class="muted">${g.target}</small><small class="muted">${r.local_date===todayStr()?'today':dateOf(r.local_date).toLocaleDateString('en-AU',{day:'numeric',month:'short'})}</small></div>`;}).join('');
       const count=s=>rated.filter(x=>x===s).length, judged=count('good')+count('close')+count('off');
-      h+=tiles?`${judged?`<p class="tscore"><b>${count('good')} of ${judged} on target</b> <span class="tk-good">✓ ${count('good')}</span> <span class="tk-close">! ${count('close')} close</span> <span class="tk-off">✕ ${count('off')} off</span></p>`:''}<div class="metrics">${tiles}</div>${recentCharts()}`:'<p class="muted">No daily figures in the last 30 days.</p>';
+      h+=tiles?`${judged?`<p class="tscore"><b>${count('good')} of ${judged} on target</b> <span class="tk-good">✓ ${count('good')}</span> <span class="tk-close">! ${count('close')} close</span> <span class="tk-off">✕ ${count('off')} off</span></p>`:''}<div class="metrics">${tiles}${calTile()}</div>${recentCharts()}`:'<p class="muted">No daily figures in the last 30 days.</p>';
     }
     if(gBusy) h+=`<p class="muted" role="status">${esc(gBusy)}</p>`;
     else{
@@ -3874,14 +3875,56 @@ async function gCopy(text,done){
   catch(e){const t=$('#gText');if(!t){toast('Copying was blocked by the browser.');return;}t.closest('details').open=true;t.hidden=false;t.value=text;t.select();toast('Select all the text in the box and copy it.');}
 }
 
+
+/* ----- calories burnt in a day, estimated from resting energy, steps and logged exercise ----- */
+const KCAL_STEP_PER_KG=0.0005;   // net kcal per step per kg of body weight (about 0.63 kcal per kg per km at a 0.8 m stride)
+const FOOT_TYPES=['walk','run'];   // exercises whose steps are already inside the day's step count
+function calWeight(date){
+  const w=gDays.find(r=>r.data.weight!=null&&r.local_date<=date&&r.local_date>=addDays(date,-60));
+  return w?w.data.weight:(+getProfile().weight||null);
+}
+/* Mifflin-St Jeor resting energy for a day; null when the profile lacks height, date of birth or gender */
+function restKcal(date,weight){
+  const p=getProfile(), age=ageOn(p.dob,date); if(!weight||!p.height||age===null||!p.gender) return null;
+  return 10*weight+6.25*p.height-5*age+({male:5,female:-161}[p.gender]??-78);
+}
+/* day: the garmin_days row data; returns null when there is not enough to estimate */
+function calorieEstimate(date,day){
+  const weight=calWeight(date), rest=restKcal(date,weight); if(rest===null) return null;
+  const today=date===todayStr(), n=new Date(), frac=today?Math.min(1,(n.getHours()*60+n.getMinutes())/1440):1;
+  const restUsed=rest*frac;
+  let active=0, offSteps=0, counted=0, noCal=0;
+  for(const r of rows.filter(r=>r.data.date===date)){
+    const a=r.data, dur=a.duration||0;
+    if(!a.calories){ if(dur) noCal++; continue; }
+    active+=Math.max(0,a.calories-rest/86400*dur); counted++;     // the energy in an exercise's calories includes resting energy, which is already counted
+    if(FOOT_TYPES.includes(a.type)) offSteps+=a.distance?Math.round(a.distance/STRIDE_M):Math.round(dur/60*100);
+  }
+  const steps=day&&day.steps!=null?day.steps:null, stepsAdj=steps===null?0:Math.max(0,steps-offSteps);
+  if(steps===null&&!counted) return null;
+  const stepKcal=stepsAdj*KCAL_STEP_PER_KG*weight;
+  return {total:Math.round(restUsed+stepKcal+active),rest:Math.round(restUsed),steps:Math.round(stepKcal),active:Math.round(active),stepsAdj,stepsTotal:steps,offSteps:Math.min(offSteps,steps||0),weight,counted,noCal,today};
+}
+function calTile(){
+  const r=gDays.find(r=>r.data.steps!=null);
+  const p=getProfile(), have=r&&r.local_date>=addDays(todayStr(),-30);
+  if(!have) return '';
+  const c=calorieEstimate(r.local_date,r.data);
+  const when=r.local_date===todayStr()?'today':dateOf(r.local_date).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+  if(!c) return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>–</b><small class="muted">Add height, date of birth and gender under Settings > Profile.</small></div>`;
+  const n=v=>v.toLocaleString('en-AU');
+  return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>${n(c.total)}${c.today?' so far':''}</b><small class="muted">Resting ${n(c.rest)} + steps ${n(c.steps)} + exercise ${n(c.active)}</small><small class="muted">${c.offSteps?`${n(c.offSteps)} steps counted in walks and runs left out. `:''}${c.noCal?`${c.noCal} exercise${c.noCal>1?'s':''} with no calories not counted. `:''}${when}</small></div>`;
+}
 /* ----- last 14 days: steps and distance, shown under the metric tiles ----- */
 const STRIDE_M=0.8;   // metres per step, for estimating distance from steps
 function recentCharts(){
   const to=todayStr(), from=addDays(to,-13), days=gDays.filter(r=>r.local_date>=from&&r.local_date<=to);
   const km=days.filter(r=>r.data.steps!=null).map(r=>({local_date:r.local_date,data:{km:Math.round(r.data.steps*STRIDE_M/10)/100}}));
   const steps=dailyChart(['Steps','',[['steps','Steps']],'bar'],days,from,to), dist=dailyChart(['Distance, estimated from steps','km',[['km','Distance']],'bar'],km,from,to);
-  if(!steps&&!dist) return '';
-  return `<div class="recent"><h3>Last 14 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}</div>`;
+  const kc=days.map(r=>{const c=r.local_date===todayStr()?null:calorieEstimate(r.local_date,r.data);return c?{local_date:r.local_date,data:{kcal:c.total}}:null;}).filter(Boolean);
+  const cal=dailyChart(['Calories burnt, estimated','kcal',[['kcal','Calories']],'bar'],kc,from,to);
+  if(!steps&&!dist&&!cal) return '';
+  return `<div class="recent"><h3>Last 14 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}${cal}${cal?`<p class="muted">Calories are an estimate: resting energy from your profile (Mifflin-St Jeor), plus steps, plus the calories of logged exercise less the resting energy already counted. Steps taken during logged walks and runs are taken out of the day's steps so they are not counted twice. Today is left out until the day is over.</p>`:''}</div>`;
 }
 /* ----- daily trends ----- */
 /* the target drawn on a chart: a band for sleep, a dashed line for the others; null when none is set */
