@@ -206,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.34 · Daily calories estimate';
+const VERSION='2026-12-10 · exercise tool v1.35 · Seven-day charts';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -2473,7 +2473,7 @@ const HELP=[
  ['Sleep score','','Garmin’s rating of a night’s sleep, out of 100.'],
  ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
  ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
- ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 14-day chart. It adds your resting energy (worked out from height, weight, age and gender in Settings > Profile, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
+ ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 7-day chart. It adds your resting energy (worked out from height, weight, age and gender in Settings > Profile, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
  ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
 ['tests','Health tests',[
  ['DEXA','Dual-energy X-ray absorptiometry','A low-dose X-ray scan measuring fat, lean tissue and bone.'],
@@ -3915,16 +3915,16 @@ function calTile(){
   const n=v=>v.toLocaleString('en-AU');
   return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>${n(c.total)}${c.today?' so far':''}</b><small class="muted">Resting ${n(c.rest)} + steps ${n(c.steps)} + exercise ${n(c.active)}</small><small class="muted">${c.offSteps?`${n(c.offSteps)} steps counted in walks and runs left out. `:''}${c.noCal?`${c.noCal} exercise${c.noCal>1?'s':''} with no calories not counted. `:''}${when}</small></div>`;
 }
-/* ----- last 14 days: steps and distance, shown under the metric tiles ----- */
+/* ----- last 7 days: steps, distance and calories, shown under the metric tiles ----- */
 const STRIDE_M=0.8;   // metres per step, for estimating distance from steps
 function recentCharts(){
-  const to=todayStr(), from=addDays(to,-13), days=gDays.filter(r=>r.local_date>=from&&r.local_date<=to);
+  const to=todayStr(), from=addDays(to,-6), days=gDays.filter(r=>r.local_date>=from&&r.local_date<=to);
   const km=days.filter(r=>r.data.steps!=null).map(r=>({local_date:r.local_date,data:{km:Math.round(r.data.steps*STRIDE_M/10)/100}}));
   const steps=dailyChart(['Steps','',[['steps','Steps']],'bar'],days,from,to), dist=dailyChart(['Distance, estimated from steps','km',[['km','Distance']],'bar'],km,from,to);
   const kc=days.map(r=>{const c=r.local_date===todayStr()?null:calorieEstimate(r.local_date,r.data);return c?{local_date:r.local_date,data:{kcal:c.total}}:null;}).filter(Boolean);
   const cal=dailyChart(['Calories burnt, estimated','kcal',[['kcal','Calories']],'bar'],kc,from,to);
   if(!steps&&!dist&&!cal) return '';
-  return `<div class="recent"><h3>Last 14 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}${cal}${cal?`<p class="muted">Calories are an estimate: resting energy from your profile (Mifflin-St Jeor), plus steps, plus the calories of logged exercise less the resting energy already counted. Steps taken during logged walks and runs are taken out of the day's steps so they are not counted twice. Today is left out until the day is over.</p>`:''}</div>`;
+  return `<div class="recent"><h3>Last 7 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}${cal}${cal?`<p class="muted">Calories are an estimate: resting energy from your profile (Mifflin-St Jeor), plus steps, plus the calories of logged exercise less the resting energy already counted. Steps taken during logged walks and runs are taken out of the day's steps so they are not counted twice. Today is left out until the day is over.</p>`:''}</div>`;
 }
 /* ----- daily trends ----- */
 /* the target drawn on a chart: a band for sleep, a dashed line for the others; null when none is set */
