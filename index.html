@@ -103,7 +103,7 @@ figure.zones,figure.power{margin:0 0 12px}.zones figcaption,.power figcaption{di
 #helpList h3{margin:14px 0 4px;font-size:15px}#helpList dl{margin:0}#helpList dt{font-weight:700;border-top:1px solid var(--line);padding-top:7px}#helpList dt span{font-weight:400;color:var(--muted);margin-left:6px}#helpList dd{margin:2px 0 8px;font-size:13.5px}.helpkey{font-size:12.5px}
 #health h2{margin:0}.hhead{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:8px}#health p{margin:4px 0 8px}
 .hrow{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:9px 2px}.hrow:hover{background:var(--hover)}
-.mappick{margin:6px 12px;font-size:.9rem}.trim{margin:10px 0 4px}.trim .dur input{width:64px}.trim .dur{flex-wrap:wrap}.trim select{max-width:100%;padding:8px;border:1px solid var(--line,#ccd);border-radius:8px;font:inherit}
+.mappick{margin:6px 12px;font-size:.9rem}.trim{margin:10px 0 4px}.trim .dur input{width:64px}.trim .dur{flex-wrap:wrap}.mglist{display:grid;gap:6px;margin:6px 0}.mg{display:flex;gap:8px;align-items:center}.trim select{max-width:100%;padding:8px;border:1px solid var(--line,#ccd);border-radius:8px;font:inherit}
 .recent{margin:14px 0 4px}.recent h3{font-size:14px;margin:0 0 6px}.recent .muted{font-size:12px;margin:0 0 6px}
 .trend{margin:0 0 14px}.trend svg{width:100%;height:auto;display:block}.trend text{fill:var(--muted);font-size:11px}.trend .grid{stroke:var(--line);stroke-width:1}
 .trend polyline{fill:none;stroke-width:2}.trend polyline.s0{stroke:var(--data)}.trend polyline.s1{stroke:var(--s1)}.trend circle{stroke:var(--surface);stroke-width:2}.trend circle.s0{fill:var(--data)}.trend circle.s1{fill:var(--s1)}.trend circle.hit{fill:transparent;stroke:none}
@@ -206,7 +206,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.35 · Seven-day charts';
+const VERSION='2026-12-10 · exercise tool v1.36 · Remove long stops, merge several';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -572,6 +572,7 @@ function drawEditor(){
     </div>
     ${trimHtml(a)}
     ${mergeHtml(a)}
+    ${idleHtml(a)}
     ${a.type==='weights'||(a.sets&&a.sets.length)?`<div class="lab">Exercises</div><div id="sets">${(a.sets||[]).map((s,i)=>`<div class="setrow" data-i="${i}"><input data-s="name" value="${esc(s.name)}" placeholder="Exercise" aria-label="Exercise"><input data-s="sets" type="number" min="0" value="${s.sets||''}" placeholder="Sets" aria-label="Sets"><input data-s="reps" type="number" min="0" value="${s.reps||''}" placeholder="Reps" aria-label="Reps"><input data-s="weight" type="number" min="0" step="any" value="${s.weight||''}" placeholder="kg" aria-label="Weight in kg"><button type="button" class="x" data-delset="${i}" aria-label="Remove">×</button></div>`).join('')}</div><button type="button" class="btn" id="addSet">+ Exercise</button>`:''}
     <label class="f wide"><span>Notes</span><textarea id="f_notes" rows="3">${esc(a.notes||'')}</textarea></label>
     ${files.length?`<div class="lab">Attached</div><div class="atts">${files.map(f=>`<div class="att">${f.thumb?`<img src="${f.thumb}" alt="">`:icon(f.kind==='photo'?'image':'clip')}<span>${esc(f.name)}</span><button type="button" class="x" data-delfile="${f.id}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('')}</div>`:''}
@@ -658,50 +659,82 @@ async function pickTrimOnMap(){
   }catch(e){toast(e.message||'Could not read the FIT file.');}
   if(btn) btn.disabled=false;
 }
-/* Merge two exercises into one: the two FIT files are joined into one recording (the gap between them counts as a pause), the figures,
-   map and graphs are worked out again from it, and the other exercise is deleted when this one is saved. */
+/* Merge exercises into one: the FIT files are joined into one recording (the gaps between them count as pauses), the figures,
+   map and graphs are worked out again from it, and the other exercises are deleted when this one is saved. */
 function mergeCandidates(){
   const a=ed.a; if(ed.isNew||a.type==='weights'||!(a.files||[]).some(f=>f.kind==='fit')) return [];
   return rows.filter(r=>r.id!==ed.id&&r.data.date===a.date&&r.data.type===a.type&&(r.data.files||[]).some(f=>f.kind==='fit'));
 }
 function mergeHtml(a){
-  if(ed&&ed.mergeRow) return `<div class="trim"><div class="lab">Merge with another exercise</div><p class="muted">Merged with "${esc(ed.mergeRow.title)}". The two recordings are joined; when you press Save, the other exercise is deleted. Check the figures first. The time between the two does not count.</p><div class="dur"><button type="button" class="btn" data-unmerge="1">Undo merge</button></div></div>`;
+  if(ed&&ed.mergeRows) return `<div class="trim"><div class="lab">Merge with other exercises</div><p class="muted">Merged with ${ed.mergeRows.map(r=>`"${esc(r.title)}"`).join(', ')}. The recordings are joined; when you press Save, the other ${ed.mergeRows.length>1?'exercises are':'exercise is'} deleted. Check the figures first. The time between them does not count.</p><div class="dur"><button type="button" class="btn" data-unmerge="1">Undo merge</button></div></div>`;
   const c=ed?mergeCandidates():[]; if(!c.length) return '';
-  return `<div class="trim"><div class="lab">Merge with another exercise</div>
-    <p class="muted">Joins another ${esc((TYPES[a.type]||{label:'exercise'}).label.toLowerCase())} from the same day into this one, for an outing that was recorded in two parts. The two recordings become one file with one map and one set of graphs, and the other exercise is deleted when you press Save. <b>Undo merge</b> works until you save.</p>
-    <div class="dur"><select id="merge_with" aria-label="Exercise to merge in">${c.map(r=>`<option value="${r.id}">${esc(r.data.time||'')} ${esc(titleOf(r.data))} (${hms(r.data.duration||0)})</option>`).join('')}</select> <button type="button" class="btn" data-merge="1">Merge</button></div></div>`;
+  return `<div class="trim"><div class="lab">Merge with other exercises</div>
+    <p class="muted">Joins other ${esc((TYPES[a.type]||{label:'exercise'}).label.toLowerCase())}s from the same day into this one, for an outing recorded in parts. Tick the ones to add. They become one file with one map and one set of graphs, and the others are deleted when you press Save. <b>Undo merge</b> works until you save.</p>
+    <div class="mglist">${c.map(r=>`<label class="mg"><input type="checkbox" value="${r.id}" ${c.length===1?'checked':''}> ${esc(r.data.time||'')} ${esc(titleOf(r.data))} (${hms(r.data.duration||0)})</label>`).join('')}</div>
+    <div class="dur"><button type="button" class="btn" data-merge="1">Merge</button></div></div>`;
+}
+const idleHtml=a=>{
+  const f=(a.files||[]).find(f=>f.kind==='fit'); if(!f||a.type==='weights') return '';
+  if(ed&&ed.idleUndo) return `<div class="trim"><div class="lab">Remove long stops</div><p class="muted">${esc(ed.idleNote)} Press Save to keep this, which replaces the stored FIT file.</p><div class="dur"><button type="button" class="btn" data-unidle="1">Undo</button></div></div>`;
+  return `<div class="trim"><div class="lab">Remove long stops</div>
+    <p class="muted">Cuts out every stretch where cadence was zero for longer than this, such as a stop for lunch or a wait for a train. The time is removed from the recording (the figures, map and graphs are worked out again, and the stored FIT file is replaced when you press Save). Needs a recording that has cadence.</p>
+    <div class="dur"><input id="idle_m" type="number" min="1" step="1" value="5" inputmode="numeric" aria-label="Minutes">min <button type="button" class="btn" data-idle="1">Remove stops</button></div></div>`;
+};
+async function applyRecording(bytes,note){   /* swap the current FIT file for new bytes and take the figures from them */
+  const a=ed.a, cur=(a.files||[]).find(f=>f.kind==='fit');
+  const joined=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength), back=parseFit(joined)[0];
+  const blob=new Blob([bytes],{type:'application/octet-stream'}), meta={id:uid(),kind:'fit',name:cur.name,size:blob.size,uploaded:false};
+  ed.trimOrig=null; removeFile(cur.id); (ed.a.files=ed.a.files||[]).push(meta); ed.pending.set(meta.id,blob);
+  for(const k of TRIM_KEYS){const v=back.activity[k]; if(v===null||v===undefined) delete a[k]; else a[k]=v;}
+  delete a.trimmed; delete a.ai; ed.detail=back.detail; ed.dirty=true; return back;
+}
+const snapEditor=()=>({a:JSON.parse(JSON.stringify(ed.a)),pending:new Map(ed.pending),removed:[...ed.removed],detail:ed.detail,trimOrig:ed.trimOrig,dirty:ed.dirty});
+const restoreEditor=u=>{ed.a=u.a;ed.pending=u.pending;ed.removed=u.removed;ed.detail=u.detail;ed.trimOrig=u.trimOrig;ed.dirty=u.dirty;};
+async function idleExercise(undo){
+  readEditor();
+  if(undo){if(!ed.idleUndo)return; restoreEditor(ed.idleUndo); ed.idleUndo=null; drawEditor(); toast('Undone.'); return;}
+  const cur=(ed.a.files||[]).find(f=>f.kind==='fit'); if(!cur) return;
+  const mins=+($('#idle_m')?.value); if(!(mins>=1)){toast('Enter the number of minutes (1 or more).');return;}
+  const btn=$('[data-idle]'); if(btn) btn.disabled=true;
+  try{
+    const blob=ed.pending.get(cur.id)||await fileBlob(cur), before=ed.a.duration||0;
+    const r=removeIdleFit(await blob.arrayBuffer(),mins*60), snap=snapEditor();
+    const back=await applyRecording(r.bytes), A=back.activity;
+    if(Math.abs((A.duration||0)-(before-0))>before) throw new Error('The new file did not read back correctly.');
+    ed.idleUndo=snap; ed.idleNote=`Removed ${r.stops} stop${r.stops>1?'s':''} (${hms(r.removed)} in all). The exercise is now ${hms(ed.a.duration||0)}; calories were scaled by time, so check that box.`;
+    drawEditor(); toast(ed.idleNote);
+  }catch(e){if(btn)btn.disabled=false;toast(e.message||'Could not change the file.');}
 }
 async function mergeExercise(undo){
   readEditor();
   if(undo){
     const u=ed.mergeUndo; if(!u) return;
-    ed.a=u.a; ed.pending=u.pending; ed.removed=u.removed; ed.detail=u.detail; ed.trimOrig=u.trimOrig; ed.dirty=u.dirty; ed.mergeRow=null; ed.mergeUndo=null;
-    drawEditor(); toast('Merge undone.'); return;
+    restoreEditor(u); ed.mergeRows=null; ed.mergeUndo=null; ed.idleUndo=null; drawEditor(); toast('Merge undone.'); return;
   }
-  const a=ed.a, rowB=rowById($('#merge_with')?.value), curA=(a.files||[]).find(f=>f.kind==='fit'), fB=rowB&&rowB.data.files.find(f=>f.kind==='fit');
-  if(!rowB||!curA||!fB) return;
+  const a=ed.a, curA=(a.files||[]).find(f=>f.kind==='fit');
+  const picked=$$('.mglist input:checked').map(i=>rowById(i.value)).filter(Boolean);
+  if(!picked.length){toast('Tick the exercise or exercises to merge in.');return;}
   const btns=$$('[data-merge]'); btns.forEach(b=>b.disabled=true);
   try{
-    const blobA=ed.pending.get(curA.id)||await fileBlob(curA), blobB=await fileBlob(fB);
     const startOf=(d)=>new Date(d.fitStart||`${d.date}T${d.time||'00:00'}`).getTime();
-    const curFirst=startOf(a)<=startOf(rowB.data);
-    const bufs=[await blobA.arrayBuffer(),await blobB.arrayBuffer()], [f1,f2]=curFirst?bufs:[bufs[1],bufs[0]];
-    const bytes=mergeFitFiles(f1,f2), joined=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-    const back=parseFit(joined)[0], sum=(parseFit(f1)[0].activity.duration||0)+(parseFit(f2)[0].activity.duration||0);
-    if(!back||Math.abs((back.activity.duration||0)-sum)>3) throw new Error('The joined file did not read back correctly, so nothing was changed.');
-    ed.mergeUndo={a:JSON.parse(JSON.stringify(a)),pending:new Map(ed.pending),removed:[...ed.removed],detail:ed.detail,trimOrig:ed.trimOrig,dirty:ed.dirty};
-    const blob=new Blob([bytes],{type:'application/octet-stream'}), meta={id:uid(),kind:'fit',name:(curFirst?curA:fB).name,size:blob.size,uploaded:false};
+    const parts=[{cur:true,data:a,file:curA,start:startOf(a)},...picked.map(r=>({row:r,data:r.data,file:r.data.files.find(f=>f.kind==='fit'),start:startOf(r.data)}))].sort((x,y)=>x.start-y.start);
+    const bufs=[]; for(const x of parts) bufs.push(await (x.cur?(ed.pending.get(curA.id)||await fileBlob(curA)):await fileBlob(x.file)).arrayBuffer());
+    let joined=bufs[0], sum=parseFit(bufs[0])[0].activity.duration||0;
+    for(let i=1;i<bufs.length;i++){const u=mergeFitFiles(joined,bufs[i]); joined=u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength); sum+=parseFit(bufs[i])[0].activity.duration||0;}
+    const back=parseFit(joined)[0];
+    if(!back||Math.abs((back.activity.duration||0)-sum)>3*parts.length) throw new Error('The joined file did not read back correctly, so nothing was changed.');
+    const snap=snapEditor(), first=parts[0];
     ed.trimOrig=null; removeFile(curA.id);
-    (ed.a.files=ed.a.files||[]).push(meta); ed.pending.set(meta.id,blob);
-    for(const f of rowB.data.files) if(f.kind!=='fit') ed.a.files.push(f);   /* pictures and reports move across; the other FIT file is deleted on Save */
-    const A=back.activity;
-    for(const k of TRIM_KEYS){const v=A[k]; if(v===null||v===undefined) delete a[k]; else a[k]=v;}
-    for(const k of ['date','time','fitStart']) if(A[k]) a[k]=A[k];
-    delete a.trimmed; delete a.fitFtp; delete a.ai; if(A.fitFtp) a.fitFtp=A.fitFtp;
-    if(rowB.data.notes&&!(a.notes||'').includes(rowB.data.notes)) a.notes=((a.notes||'')+(a.notes?'\n':'')+rowB.data.notes);
-    ed.mergeRow={id:rowB.id,rev:rowB.rev,title:titleOf(rowB.data),fit:rowB.data.files.filter(f=>f.kind==='fit')};
+    const meta={id:uid(),kind:'fit',name:first.file.name,size:joined.byteLength,uploaded:false};
+    (ed.a.files=ed.a.files||[]).push(meta); ed.pending.set(meta.id,new Blob([joined],{type:'application/octet-stream'}));
+    for(const x of picked) for(const f of x.data.files) if(f.kind!=='fit') ed.a.files.push(f);   /* pictures and reports move across; the other FIT files are deleted on Save */
+    for(const k of TRIM_KEYS){const v=back.activity[k]; if(v===null||v===undefined) delete a[k]; else a[k]=v;}
+    for(const k of ['date','time','fitStart']) if(back.activity[k]) a[k]=back.activity[k];
+    delete a.trimmed; delete a.fitFtp; delete a.ai; if(back.activity.fitFtp) a.fitFtp=back.activity.fitFtp;
+    for(const x of picked) if(x.data.notes&&!(a.notes||'').includes(x.data.notes)) a.notes=((a.notes||'')+(a.notes?'\n':'')+x.data.notes);
+    ed.mergeUndo=snap; ed.mergeRows=picked.map(r=>({id:r.id,rev:r.rev,title:titleOf(r.data),fit:r.data.files.filter(f=>f.kind==='fit')}));
     ed.detail=back.detail; ed.dirty=true; drawEditor();
-    toast('Merged into '+hms(a.duration||0)+'. Check the figures, then Save to delete the other exercise.');
+    toast('Merged into '+hms(a.duration||0)+'. Check the figures, then Save to delete the other exercise'+(picked.length>1?'s':'')+'.');
   }catch(e){btns.forEach(b=>b.disabled=false);toast(e.message||'Could not join the files.');}
 }
 function readEditor(){
@@ -814,11 +847,11 @@ async function saveEditor(ask){
   try{
     for(const f of a.files||[]) if(ed.pending.has(f.id)){f.path=filePath(a,f,f.kind==='fit'?'FIT Files':'Pictures');await idbPut(f.id,{blob:ed.pending.get(f.id)});}
     if(ed.isNew) await insertRow(ed.id,a,ed.detail); else await updateRow(ed.id,ed.rev,a,ed.detail);
-    const removed=[...ed.removed], id=ed.id, fresh=ed.isNew, mg=ed.mergeRow; let warn='';
-    if(mg){
+    const removed=[...ed.removed], id=ed.id, fresh=ed.isNew, mgs=ed.mergeRows||[]; let warn='';
+    for(const mg of mgs){
       const {data,error}=await sb.from('activities').delete().eq('id',mg.id).eq('rev',mg.rev).select('id');
       if(!error&&data.length){rows=rows.filter(x=>x.id!==mg.id); removed.push(...mg.fit);}
-      else warn=` The other exercise ("${mg.title}") could not be deleted, so delete it by hand.`;
+      else warn+=` The other exercise ("${mg.title}") could not be deleted, so delete it by hand.`;
     }
     $('#editDlg').close(); ed=null; toast('Saved.'+warn); afterChange(); deleteFiles(removed);
     if(fresh&&a.program) setSessionDone(a.program.id,a.program.key,a.date);
@@ -1096,6 +1129,8 @@ document.addEventListener('click',async e=>{
   if(d.trimmap!==undefined) return pickTrimOnMap();
   if(d.merge!==undefined) return mergeExercise(false);
   if(d.unmerge!==undefined) return mergeExercise(true);
+  if(d.idle!==undefined) return idleExercise(false);
+  if(d.unidle!==undefined) return idleExercise(true);
   if(d.untrim!==undefined) return trimExercise(true);
   if(d.delset!==undefined){readEditor();ed.a.sets.splice(+d.delset,1);return drawEditor();}
   if(d.savemax!==undefined) return saveMaxHr(t);
@@ -1267,7 +1302,8 @@ function parseFit(buf,trim){
     /* exercise time reached at each record: gaps over 30 s are pauses, as in the zone times */
     const gapAt=i=>{const nx=recs[i+1];const dt=nx?nx[253]-recs[i][253]:1;return dt>=0&&dt<=30?dt:0;};
     let full=0; for(let i=0;i<recs.length;i++) full+=gapAt(i);
-    const cut=trim>0&&trim<full-1?Math.round(trim):0;
+    const force=trim===Infinity;   // work the figures out again from the records without cutting anything
+    const cut=force?Math.ceil(full)+1:(trim>0&&trim<full-1?Math.round(trim):0);
     if(cut){let act=0,end=recs.length;for(let i=0;i<recs.length;i++){if(act>=cut){end=i;break;}act+=gapAt(i);}recs=recs.slice(0,end);}
     const d=new Date((start+FIT_EPOCH)*1000);
     const num=(v,scale=1)=>v===undefined?null:Math.round(v/scale*10)/10;
@@ -1293,7 +1329,7 @@ function parseFit(buf,trim){
         const sp=r[73]!==undefined?r[73]/1000:r[6]!==undefined?r[6]/1000:undefined; if(sp>mx.sp)mx.sp=sp;});
       const climb=rs=>{let ref=null,up=0;for(const r of rs){const al=r[78]!==undefined?r[78]/5-500:r[2]!==undefined?r[2]/5-500:undefined;if(al===undefined)continue;if(ref===null)ref=al;else if(al>ref+3){up+=al-ref;ref=al;}else if(al<ref-3)ref=al;}return up;};
       const fullClimb=climb(sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records);
-      a.trimmed=cut; a.duration=Math.round(act)||null;
+      if(!force) a.trimmed=cut; a.duration=Math.round(act)||null;
       const gps=rs=>{let d=0,p=null;for(const r of rs){if(r[0]===undefined||r[1]===undefined||!(r[0]||r[1]))continue;if(p){const la=(r[0]-p[0])*180/2147483648,lo=((r[1]-p[1])*180/2147483648)*Math.cos(r[0]*Math.PI/2147483648);d+=Math.hypot(la,lo)*111195;}p=[r[0],r[1]];}return d;};
       const allRecs=sessions.length>1?records.filter(r=>r[253]>=start&&r[253]<=endTs+1):records;
       if(last[5]!==undefined&&first) a.distance=nz(Math.round((last[5]-first[5])/10)/10);
@@ -1505,6 +1541,41 @@ function mergeFitFiles(first,second){
   if(hs===14) new DataView(out.buffer).setUint16(12,fitCrc(out,0,12),true);
   new DataView(out.buffer).setUint16(hs+body,fitCrc(out,0,hs+body),true);
   return out;
+}
+
+/* ---------- taking out long stops (cadence zero for more than minSecs) ---------- */
+function fitField(it,num){
+  let o=it.base; for(const f of it.d.fields){
+    if(f.num===num){let x=0; for(let i=0;i<f.size;i++){const b=it.bytes[o+(it.d.le?f.size-1-i:i)]; x=x*256+b;} return x===2**(8*f.size)-1?undefined:x;}
+    o+=f.size;}
+  return undefined;
+}
+function removeIdleFit(buf,minSecs){
+  const m=fitMessages(buf); if(m[18].length>1) throw new Error('A FIT file that holds more than one recording cannot be changed this way.');
+  const {hs,items}=fitItems(buf,true), recs=[];
+  items.forEach((it,i)=>{if(!it.def&&it.global===20){const ts=fitField(it,253); if(ts===undefined) throw new Error('This FIT file uses a timestamp format that cannot be changed this way.'); recs.push({i,ts,cad:fitField(it,4)});}});
+  const drop=new Set(); let stops=0, removed=0, run=[];
+  const flush=()=>{if(run.length>1&&run[run.length-1].ts-run[0].ts>minSecs){stops++;removed+=run[run.length-1].ts-run[0].ts;run.forEach(r=>drop.add(r.i));}run=[];};
+  for(const r of recs){if(r.cad===0) run.push(r); else flush();} flush();
+  if(!stops) throw new Error('No stop longer than that was found (cadence zero for more than '+Math.round(minSecs/60*10)/10+' minutes).');
+  const kept=items.filter((_,i)=>!drop.has(i));
+  const build=its=>{const parts=its.map(it=>it.def?it.raw:it.bytes), body=parts.reduce((n,a)=>n+a.length,0), out=new Uint8Array(hs+body+2);
+    out.set(new Uint8Array(buf,0,hs),0); let q=hs; for(const a of parts){out.set(a,q);q+=a.length;}
+    new DataView(out.buffer).setUint32(4,body,true); if(hs===14) new DataView(out.buffer).setUint16(12,fitCrc(out,0,12),true);
+    new DataView(out.buffer).setUint16(hs+body,fitCrc(out,0,hs+body),true); return out;};
+  const ab=u=>u.buffer.slice(u.byteOffset,u.byteOffset+u.byteLength);
+  const first=build(kept), fb=ab(first), A=parseFit(fb,Infinity)[0].activity, orig=parseFit(buf)[0].activity;
+  const keptAct=fitTrack(fb).total, origAct=fitTrack(buf).total;
+  const cal=orig.calories&&origAct?Math.round(orig.calories*keptAct/origAct):orig.calories;
+  const v={8:A.duration*1000,9:A.distance===null?null:A.distance*100,11:cal,16:A.avgHr,17:A.maxHr,18:A.avgCadence,19:A.maxCadence,20:A.avgPower,21:A.maxPower,22:A.ascent,34:A.np??null,15:A.maxSpeed===null?null:A.maxSpeed*1000,125:A.maxSpeed===null?null:A.maxSpeed*1000};
+  for(const it of kept){
+    if(it.def||(it.global!==18&&it.global!==34)) continue;
+    let o=it.base; for(const f of it.d.fields){
+      if(it.global===18&&f.num in v) fitPut(f,it.d.le,it.bytes,o,v[f.num]);
+      if(it.global===34&&f.num===0) fitPut(f,it.d.le,it.bytes,o,A.duration*1000);
+      o+=f.size;}
+  }
+  return {bytes:build(kept),stops,removed,calories:cal};
 }
 
 /* ---------- satellite map of a real (GPS) route ---------- */
@@ -2457,7 +2528,8 @@ const HELP=[
 ['units','Speed, distance and other units',[
  ['km, m','Kilometres, metres','Distance and climbing.'],
  ['Trim the end','','For a recording left running after you finished, such as a walk you forgot to stop on the train. In the exercise editor, under Trim the end, enter how much exercise time to keep and press Trim, or press Pick on the map, tap the route where it should end and press Trim here (the time is worked out from the point you tap; always from the original recording). The rest is deleted: the duration, distance, heart rate, climb, speed, map, graphs and zones are worked out again from what is kept (calories are scaled by time, so check them), and when you press Save the stored FIT file is replaced by a shortened one, so the GPS, speed and heart rate after that point are gone. Restore full length works only until you save. Copies already in the Backup folder keep the original. It needs the exercise\'s FIT file, so it is not offered for hand-logged ones or weights.'],
- ['Merge exercises','','For an outing recorded in two parts, such as two walks the watch saved separately. In the exercise editor, under Merge with another exercise, choose the other one from the same day and type and press Merge. The two FIT files are joined into one recording with one map and one set of graphs; duration, distance, calories and climb are added up, heart rate and power are averaged by time, and the gap between the two does not count as exercise time. The other exercise is deleted when you press Save (its pictures move across; its notes are added to this one; the AI review is dropped). Undo merge works until you save. Copies in the Backup folder keep both originals. Both exercises need their FIT file.'],
+ ['Merge exercises','','For an outing recorded in two parts, such as two walks the watch saved separately. In the exercise editor, under Merge with another exercise, tick the others from the same day and type and press Merge. The FIT files are joined into one recording with one map and one set of graphs; duration, distance, calories and climb are added up, heart rate and power are averaged by time, and the gap between the two does not count as exercise time. The other exercise is deleted when you press Save (its pictures move across; its notes are added to this one; the AI review is dropped). Undo merge works until you save. Copies in the Backup folder keep both originals. Both exercises need their FIT file.'],
+ ['Remove long stops','','For a recording that includes stops, such as a lunch break or a wait for a train. In the exercise editor, under Remove long stops, enter the number of minutes (5 is a good start) and press Remove stops. Every stretch where cadence was zero for longer than that is cut out of the recording; the duration, distance, calories, heart rate, map and graphs are worked out again, and when you press Save the stored FIT file is replaced. Calories are scaled by time, so check the box. It needs a recording with cadence, so it suits walks and runs rather than Zwift rides. Undo works until you save. Copies in the Backup folder keep the original.'],
  ['km/h','Kilometres per hour','Speed.'],
  ['/km, /500 m','Pace and split','Time taken per kilometre (walking and running) or per 500 metres (rowing).'],
  ['rpm','Revolutions per minute','Cadence: how fast you pedal, step or stroke, as recorded by your device.'],
