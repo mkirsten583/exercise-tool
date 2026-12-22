@@ -209,7 +209,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.39 · Set your resting metabolic rate';
+const VERSION='2026-12-10 · exercise tool v1.40 · Duplicate a food entry';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -2563,7 +2563,7 @@ function drawFood(){
     <label class="f"><span>Fat (g)</span><input id="fd_fat" type="number" min="0" step="any" value="${v(d.fat)}"></label></div>
     ${d.notes?`<p class="muted"><b>Claude's assumptions:</b> ${esc(d.notes)}</p>`:''}
     <p class="muted">Figures from a photo are rough. Check them and change anything that looks wrong. Only a small copy of the photo is kept.</p></div>
-    <div class="dfoot">${f.id?'<button type="button" class="btn danger" id="fd_del">Delete</button>':''}<span class="sp"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="fd_save" ${f.busy?'disabled':''}>Save</button></div>`;
+    <div class="dfoot">${f.id?'<button type="button" class="btn danger" id="fd_del">Delete</button><button type="button" class="btn" id="fd_dup">Duplicate</button>':''}<span class="sp"></span><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="fd_save" ${f.busy?'disabled':''}>Save</button></div>`;
 }
 function readFood(){
   const f=foodDraft, g=id=>$('#'+id)?.value??'';
@@ -2616,6 +2616,12 @@ async function saveFood(){
   if(error){f.busy='';f.error='Not saved: '+sbFail(error);return drawFood();}
   foodDay=f.date; foodDraft=null; $('#foodDlg').close(); renderFood(); toast('Saved.');
 }
+/* a copy of this entry, opened as a new one (nothing is saved until Save): same meal, photo and figures, dated today or the day on show */
+function dupFood(){
+  const f=foodDraft; readFood();
+  foodDraft={id:null,rev:0,date:foodDay||todayStr(),data:{...f.data},image:null,busy:'',error:''};
+  drawFood(); toast('Copy ready: change the meal, date or figures, then Save.');
+}
 async function deleteFood(){
   const f=foodDraft; $('#foodDlg').close();
   if(await ask('Delete this food entry?','It will be removed from the day\'s total.',['Delete','Cancel'])!==0) return $('#foodDlg').showModal();
@@ -2634,6 +2640,7 @@ function foodClick(t){
     case 'fd_est':foodEstimate();return true;
     case 'fd_save':saveFood();return true;
     case 'fd_del':deleteFood();return true;
+    case 'fd_dup':dupFood();return true;
   }
   return false;
 }
@@ -2689,7 +2696,7 @@ const HELP=[
  ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
  ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
  ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 7-day chart. It adds your resting energy (the Resting metabolic rate you set in Settings > Profile if you know it, for example from a DEXA scan; otherwise worked out from height, weight, age and gender, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
- ['Food log','','Add food under the Food log panel: take or choose a photo of a meal and/or describe it, pick Breakfast, Lunch, Dinner or Snack or drink, and press Estimate with Claude. Claude gives one best estimate of calories (kcal), protein, carbs and fat and says what portion sizes it assumed; check the figures and change anything wrong before Saving. You can also type the figures yourself. The panel shows the day\'s total eaten and, beside it, the estimated calories burnt for that day (see Calories (estimate)) with the balance. A photo estimate is rough. Only a small copy of the photo is kept, and the photo and description are sent to Anthropic through your Supabase relay.'],
+ ['Food log','','Add food under the Food log panel: take or choose a photo of a meal and/or describe it, pick Breakfast, Lunch, Dinner or Snack or drink, and press Estimate with Claude. Claude gives one best estimate of calories (kcal), protein, carbs and fat and says what portion sizes it assumed; check the figures and change anything wrong before Saving. You can also type the figures yourself. To log the same food again, open the entry and press Duplicate: a copy opens with the same meal, photo and figures for you to adjust and Save. The panel shows the day\'s total eaten and, beside it, the estimated calories burnt for that day (see Calories (estimate)) with the balance. A photo estimate is rough. Only a small copy of the photo is kept, and the photo and description are sent to Anthropic through your Supabase relay.'],
  ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
 ['tests','Health tests',[
  ['DEXA','Dual-energy X-ray absorptiometry','A low-dose X-ray scan measuring fat, lean tissue and bone.'],
