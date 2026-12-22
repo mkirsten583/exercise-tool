@@ -209,7 +209,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.38 · Food log, taller notes';
+const VERSION='2026-12-10 · exercise tool v1.39 · Set your resting metabolic rate';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -1750,7 +1750,7 @@ function redrawGraphs(){
 
 /* ---------- profile ---------- */
 const GENDERS={male:'Male',female:'Female',other:'Other'};
-const PROFILE_FIELDS=[['height','Height (cm)',100,230],['weight','Weight (kg)',30,250],['restHr','Resting heart rate (bpm)',25,120],['ftp','Cycling FTP (W), if known',50,600]];
+const PROFILE_FIELDS=[['height','Height (cm)',100,230],['weight','Weight (kg)',30,250],['restHr','Resting heart rate (bpm)',25,120],['ftp','Cycling FTP (W), if known',50,600],['rmr','Resting metabolic rate (kcal a day), if known',800,4000]];
 function profileHtml(){
   const p=getProfile(), set=enteredMax();
   const num=(id,label,v,min,max)=>`<label class="f"><span>${label}</span><input id="p_${id}" type="number" inputmode="decimal" step="any" min="${min}" max="${max}" value="${v??''}"></label>`;
@@ -2688,7 +2688,7 @@ const HELP=[
  ['Sleep score','','Garmin’s rating of a night’s sleep, out of 100.'],
  ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
  ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
- ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 7-day chart. It adds your resting energy (worked out from height, weight, age and gender in Settings > Profile, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
+ ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 7-day chart. It adds your resting energy (the Resting metabolic rate you set in Settings > Profile if you know it, for example from a DEXA scan; otherwise worked out from height, weight, age and gender, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
  ['Food log','','Add food under the Food log panel: take or choose a photo of a meal and/or describe it, pick Breakfast, Lunch, Dinner or Snack or drink, and press Estimate with Claude. Claude gives one best estimate of calories (kcal), protein, carbs and fat and says what portion sizes it assumed; check the figures and change anything wrong before Saving. You can also type the figures yourself. The panel shows the day\'s total eaten and, beside it, the estimated calories burnt for that day (see Calories (estimate)) with the balance. A photo estimate is rough. Only a small copy of the photo is kept, and the photo and description are sent to Anthropic through your Supabase relay.'],
  ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
 ['tests','Health tests',[
@@ -4099,9 +4099,10 @@ function calWeight(date){
   const w=gDays.find(r=>r.data.weight!=null&&r.local_date<=date&&r.local_date>=addDays(date,-60));
   return w?w.data.weight:(+getProfile().weight||null);
 }
-/* Mifflin-St Jeor resting energy for a day; null when the profile lacks height, date of birth or gender */
+/* resting energy for a day: the profile's own resting metabolic rate if set, otherwise Mifflin-St Jeor; null when the profile lacks height, date of birth or gender */
 function restKcal(date,weight){
-  const p=getProfile(), age=ageOn(p.dob,date); if(!weight||!p.height||age===null||!p.gender) return null;
+  const p=getProfile(); if(p.rmr&&weight) return p.rmr;   // your own figure (for example from a DEXA scan) replaces the formula
+  const age=ageOn(p.dob,date); if(!weight||!p.height||age===null||!p.gender) return null;
   return 10*weight+6.25*p.height-5*age+({male:5,female:-161}[p.gender]??-78);
 }
 /* day: the garmin_days row data; returns null when there is not enough to estimate */
@@ -4127,7 +4128,7 @@ function calTile(){
   if(!have) return '';
   const c=calorieEstimate(r.local_date,r.data);
   const when=r.local_date===todayStr()?'today':dateOf(r.local_date).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
-  if(!c) return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>–</b><small class="muted">Add height, date of birth and gender under Settings > Profile.</small></div>`;
+  if(!c) return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>–</b><small class="muted">Add height, date of birth and gender (or your resting metabolic rate and weight) under Settings > Profile.</small></div>`;
   const n=v=>v.toLocaleString('en-AU');
   return `<div class="stat" data-k="cal"><span>Calories (estimate)</span><b>${n(c.total)}${c.today?' so far':''}</b><small class="muted">Resting ${n(c.rest)} + steps ${n(c.steps)} + exercise ${n(c.active)}</small><small class="muted">${c.offSteps?`${n(c.offSteps)} steps counted in walks and runs left out. `:''}${c.noCal?`${c.noCal} exercise${c.noCal>1?'s':''} with no calories not counted. `:''}${when}</small></div>`;
 }
