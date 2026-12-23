@@ -209,7 +209,7 @@ const GRAPH_CLIENT_ID='f1651fed-b333-4de3-8986-f5fe0df09194';   // Azure applica
 const ONEDRIVE_FOLDER='marc.kirsten/Browser Tools/Exercise Tool';   // the calendar reads exercise-calendar.json from here
 const CALENDAR_URL='https://mkirsten583.github.io/home-calendar/';
 /* ================================================================================================================ */
-const VERSION='2026-12-10 · exercise tool v1.40 · Duplicate a food entry';
+const VERSION='2026-12-10 · exercise tool v1.41 · Net calories chart';
 /* localStorage names are unique to this tool: every page on the same GitHub Pages site shares storage */
 const LS={aiReports:'exercise-ai-reports-v1',sb:'exercise-sb-v1',auth:'exercise-sb-auth-v2',cache:'exercise-data-v1',client:'exercise-clientid-v1',hint:'exercise-login-hint-v1',resume:'exercise-resume-v1',maxHr:'exercise-maxhr-v1',targets:'exercise-targets-v1',ftp:'exercise-ftp-v1',profile:'exercise-profile-v1',aiKey:'exercise-ai-key-v1',aiRelay:'exercise-ai-relay-v1',aiModel:'exercise-ai-model-v1'};
 const IN_FRAME=(()=>{try{return window.self!==window.top;}catch(e){return true;}})();
@@ -2614,7 +2614,7 @@ async function saveFood(){
     if(!error) foodRows.unshift(cleanFood(got[0]));
   }
   if(error){f.busy='';f.error='Not saved: '+sbFail(error);return drawFood();}
-  foodDay=f.date; foodDraft=null; $('#foodDlg').close(); renderFood(); toast('Saved.');
+  foodDay=f.date; foodDraft=null; $('#foodDlg').close(); renderFood(); if(typeof renderGarmin==='function') renderGarmin(); toast('Saved.');
 }
 /* a copy of this entry, opened as a new one (nothing is saved until Save): same meal, photo and figures, dated today or the day on show */
 function dupFood(){
@@ -2627,7 +2627,7 @@ async function deleteFood(){
   if(await ask('Delete this food entry?','It will be removed from the day\'s total.',['Delete','Cancel'])!==0) return $('#foodDlg').showModal();
   const {data,error}=await sb.from('health_records').delete().eq('id',f.id).eq('rev',f.rev).select('id');
   if(error||!data.length){await loadHealth();toast(error?sbFail(error):'This entry changed on another device. Check it and try again.');return;}
-  foodRows=foodRows.filter(r=>r.id!==f.id); foodDraft=null; renderFood(); toast('Deleted.');
+  foodRows=foodRows.filter(r=>r.id!==f.id); foodDraft=null; renderFood(); if(typeof renderGarmin==='function') renderGarmin(); toast('Deleted.');
 }
 function foodClick(t){
   const d=t.dataset;
@@ -2696,7 +2696,7 @@ const HELP=[
  ['Stress','','Garmin’s estimate from heart rate variability, 0 to 100. Lower is calmer.'],
  ['Body Battery','','Garmin’s estimate of your energy reserve, up to 100.'],
  ['Calories (estimate)','','An estimate of the energy burnt in a day, on the Garmin panel and in its 7-day chart. It adds your resting energy (the Resting metabolic rate you set in Settings > Profile if you know it, for example from a DEXA scan; otherwise worked out from height, weight, age and gender, with the latest Garmin weight if there is one), the energy of your steps (about 0.0005 kcal per step per kg of body weight), and the calories of exercises logged that day less the resting energy already counted in them. Steps taken during logged walks and runs are removed from the day\'s steps first (a walk\'s steps are its distance divided by a 0.8 m stride, or 100 a minute if it has no distance), so that time is not counted twice. An exercise with no calories recorded is not counted and its steps stay in the day\'s steps. Today shows only the part of the day gone. It is a rough guide: it is not Garmin\'s own total.'],
- ['Food log','','Add food under the Food log panel: take or choose a photo of a meal and/or describe it, pick Breakfast, Lunch, Dinner or Snack or drink, and press Estimate with Claude. Claude gives one best estimate of calories (kcal), protein, carbs and fat and says what portion sizes it assumed; check the figures and change anything wrong before Saving. You can also type the figures yourself. To log the same food again, open the entry and press Duplicate: a copy opens with the same meal, photo and figures for you to adjust and Save. The panel shows the day\'s total eaten and, beside it, the estimated calories burnt for that day (see Calories (estimate)) with the balance. A photo estimate is rough. Only a small copy of the photo is kept, and the photo and description are sent to Anthropic through your Supabase relay.'],
+ ['Food log','','Add food under the Food log panel: take or choose a photo of a meal and/or describe it, pick Breakfast, Lunch, Dinner or Snack or drink, and press Estimate with Claude. Claude gives one best estimate of calories (kcal), protein, carbs and fat and says what portion sizes it assumed; check the figures and change anything wrong before Saving. The Last 7 days section of the Garmin panel also draws a bar chart of calories eaten less calories burnt for each past day with food logged (above zero is more eaten than burnt). You can also type the figures yourself. To log the same food again, open the entry and press Duplicate: a copy opens with the same meal, photo and figures for you to adjust and Save. The panel shows the day\'s total eaten and, beside it, the estimated calories burnt for that day (see Calories (estimate)) with the balance. A photo estimate is rough. Only a small copy of the photo is kept, and the photo and description are sent to Anthropic through your Supabase relay.'],
  ['✓ ! ✕','On target, close, off target','Colour codes against your targets. They are general guides, not medical advice.']]],
 ['tests','Health tests',[
  ['DEXA','Dual-energy X-ray absorptiometry','A low-dose X-ray scan measuring fat, lean tissue and bone.'],
@@ -4147,8 +4147,16 @@ function recentCharts(){
   const steps=dailyChart(['Steps','',[['steps','Steps']],'bar'],days,from,to), dist=dailyChart(['Distance, estimated from steps','km',[['km','Distance']],'bar'],km,from,to);
   const kc=days.map(r=>{const c=r.local_date===todayStr()?null:calorieEstimate(r.local_date,r.data);return c?{local_date:r.local_date,data:{kcal:c.total}}:null;}).filter(Boolean);
   const cal=dailyChart(['Calories burnt, estimated','kcal',[['kcal','Calories']],'bar'],kc,from,to);
-  if(!steps&&!dist&&!cal) return '';
-  return `<div class="recent"><h3>Last 7 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}${cal}${cal?`<p class="muted">Calories are an estimate: resting energy from your profile (Mifflin-St Jeor), plus steps, plus the calories of logged exercise less the resting energy already counted. Steps taken during logged walks and runs are taken out of the day's steps so they are not counted twice. Today is left out until the day is over.</p>`:''}</div>`;
+  const nk=[];
+  for(const r of days){
+    if(r.local_date===todayStr()) continue;
+    const eaten=typeof foodRows!=='undefined'?foodRows.filter(f=>f.local_date===r.local_date&&f.data.kcal!=null):[];
+    const c=eaten.length?calorieEstimate(r.local_date,r.data):null;
+    if(c) nk.push({local_date:r.local_date,data:{net:Math.round(eaten.reduce((t,f)=>t+f.data.kcal,0)-c.total)}});
+  }
+  const net=dailyChart(['Calories eaten less calories burnt','kcal',[['net','Net']],'bar'],nk,from,to);
+  if(!steps&&!dist&&!cal&&!net) return '';
+  return `<div class="recent"><h3>Last 7 days</h3>${steps}${dist}${dist?`<p class="muted">Distance is each day's steps times a ${STRIDE_M} m stride, so it is an estimate.</p>`:''}${cal}${cal?`<p class="muted">Calories are an estimate: resting energy from your profile (Mifflin-St Jeor), plus steps, plus the calories of logged exercise less the resting energy already counted. Steps taken during logged walks and runs are taken out of the day's steps so they are not counted twice. Today is left out until the day is over.</p>`:''}${net}${net?`<p class="muted">Above zero means more eaten than burnt that day; below zero means less. Only days with food logged are shown, and today is left out until the day is over. The burnt figure is the estimate above, so treat small differences as noise.</p>`:''}</div>`;
 }
 /* ----- daily trends ----- */
 /* the target drawn on a chart: a band for sleep, a dashed line for the others; null when none is set */
@@ -4168,8 +4176,8 @@ function dailyChart([title,unit,series,kind],days,from,to){
   const bar=kind==='bar', tg=chartTarget(series[0][0],to), tgOn=tg&&lines[0].key===series[0][0];
   const all=lines.flatMap(s=>s.pts.map(p=>p.v)); if(tgOn) all.push(tg.lo,...(tg.hi!=null?[tg.hi]:[]));
   /* round the scale to even steps so the grid lines fall on easy numbers */
-  let lo=bar?0:Math.min(...all), hi=Math.max(...all); const raw=((hi-lo)||Math.max(1,hi*.2))*(bar?1.08:1.2)/4, mag=10**Math.floor(Math.log10(raw)), st=[1,2,2.5,5,10].map(m=>m*mag).find(v=>v>=raw);
-  lo=bar?0:Math.max(0,Math.floor((lo-(hi-lo)*.08)/st)*st); hi=Math.max(Math.ceil(hi/st)*st,lo+st*2); const ticks=[]; for(let v=lo;v<=hi+st/1e6;v+=st) ticks.push(+v.toFixed(6));
+  let lo=bar?Math.min(0,...all):Math.min(...all), hi=bar?Math.max(0,...all):Math.max(...all); const raw=((hi-lo)||Math.max(1,hi*.2))*(bar?1.08:1.2)/4, mag=10**Math.floor(Math.log10(raw)), st=[1,2,2.5,5,10].map(m=>m*mag).find(v=>v>=raw);
+  lo=bar?(lo<0?Math.floor(lo/st)*st:0):Math.max(0,Math.floor((lo-(hi-lo)*.08)/st)*st); hi=Math.max(Math.ceil(hi/st)*st,lo+st*2); const ticks=[]; for(let v=lo;v<=hi+st/1e6;v+=st) ticks.push(+v.toFixed(6));
   const W=560,H=196,L=50,R=8,T=12,B=H-26, step=(W-L-R)/n, x=k=>L+(k+.5)*step, y=v=>B-(v-lo)/(hi-lo)*(B-T);
   const dec=st<1?(st<.1?2:1):0, num=v=>v.toLocaleString('en-AU',{minimumFractionDigits:dec,maximumFractionDigits:dec});
   const day=d=>dateOf(d).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'2-digit'}), dshort=k=>new Date(t0+k*DAY).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
@@ -4178,7 +4186,7 @@ function dailyChart([title,unit,series,kind],days,from,to){
   let under='',marks='';
   if(tgOn&&tg.dir==='band') under+=`<rect class="tband" x="${L}" y="${y(tg.hi).toFixed(1)}" width="${W-L-R}" height="${(y(tg.lo)-y(tg.hi)).toFixed(1)}"/>`;
   for(const s of lines){
-    if(bar){const w=Math.max(1,step-Math.min(2,step*.3));marks+=s.pts.map(p=>`<rect class="s${s.i}${met(p.v)?'':' miss'}" x="${(x(p.k)-w/2).toFixed(1)}" y="${y(p.v).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0,B-y(p.v)).toFixed(1)}" rx="${Math.min(2,w/2).toFixed(1)}"/>`).join('');continue;}
+    if(bar){const w=Math.max(1,step-Math.min(2,step*.3));marks+=s.pts.map(p=>`<rect class="s${s.i}${met(p.v)?'':' miss'}" x="${(x(p.k)-w/2).toFixed(1)}" y="${Math.min(y(p.v),y(0)).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.abs(y(p.v)-y(0)).toFixed(1)}" rx="${Math.min(2,w/2).toFixed(1)}"/>`).join('');continue;}
     let run=[]; const flush=()=>{
       if(run.length>1){const pts=run.map(p=>`${x(p.k).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
         if(lines.length===1) under+=`<polygon class="area s${s.i}" points="${x(run[0].k).toFixed(1)},${B} ${pts} ${x(run[run.length-1].k).toFixed(1)},${B}"/>`;
